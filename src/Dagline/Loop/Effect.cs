@@ -90,7 +90,7 @@ internal readonly record struct Effect(
 
     public static Effect Record(IReadOnlyList<JournalEntry> entries, JournalFlush flush) => new(EffectKind.Record, Entries: entries, Flush: flush);
 
-    public static Effect Publish(StepEvent stepEvent) => new(EffectKind.Publish, stepEvent.Event, stepEvent.Change);
+    public static Effect Publish(RunEvent runEvent, SnapshotChange change) => new(EffectKind.Publish, runEvent, change);
 
     public static Effect StartBody(BuiltTask task) => new(EffectKind.StartBody, Task: task);
 

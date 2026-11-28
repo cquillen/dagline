@@ -82,9 +82,9 @@ internal sealed class StepCore
     private readonly List<BuiltTask> _blocked = [];
     private readonly Func<BuiltTask, bool> _isPending;
 
-    // What the write under way holds back: the events it records, whose changes are already closed, the tasks it settles, and the
+    // What the write under way holds back: the publishes of the events it records, whose changes are already closed, the tasks it settles, and the
     // tasks whose bodies start once it lands.
-    private readonly List<StepEvent> _heldEvents = [];
+    private readonly List<Effect> _heldEvents = [];
     private readonly List<BuiltTask> _settling = [];
     private readonly List<BuiltTask> _starting = [];
 
@@ -943,18 +943,14 @@ internal sealed class StepCore
     }
 
     /// <summary>Publishes an event now, with what has changed in the snapshot since the last event.</summary>
-    private void Publish(RunEvent runEvent) => _effects.Add(Effect.Publish(new StepEvent(runEvent, ChangeSinceLastEvent())));
+    private void Publish(RunEvent runEvent) => _effects.Add(Effect.Publish(runEvent, ChangeSinceLastEvent()));
 
     /// <summary>Closes an event's change now, and holds its publish until the write under way has landed.</summary>
-    private void Hold(RunEvent runEvent) => _heldEvents.Add(new StepEvent(runEvent, ChangeSinceLastEvent()));
+    private void Hold(RunEvent runEvent) => _heldEvents.Add(Effect.Publish(runEvent, ChangeSinceLastEvent()));
 
     private void PublishHeld()
     {
-        foreach (var held in _heldEvents)
-        {
-            _effects.Add(Effect.Publish(held));
-        }
-
+        _effects.AddRange(_heldEvents);
         _heldEvents.Clear();
     }
 
