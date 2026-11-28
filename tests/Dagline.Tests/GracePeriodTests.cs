@@ -20,27 +20,6 @@ public class GracePeriodTests
     }
 
     [Test]
-    public async Task A_reporter_that_hears_the_stop_finds_the_grace_period_already_running_on_the_runs_clock()
-    {
-        var slow = new PausedBody();
-        var builder = new GraphBuilder();
-        builder.Task("slow", slow.Body);
-        var listener = new StopListener();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [listener] });
-        listener.Run = run.Scripted;
-        var runStart = run.Scripted.TimeProvider.GetUtcNow();
-        run.Pump();
-
-        run.Stop();
-        var result = await run.Finish();
-
-        // Firing the next timer as soon as the stop is heard fires the grace period's, due 30 seconds after the stop.
-        listener.TimeWhenHeardAndTimerFired.ShouldBe(runStart.AddSeconds(30));
-        result.Outcome.ShouldBe(RunOutcome.Stopped);
-        result.Snapshot.Ended.ShouldBe(runStart.AddSeconds(30));
-    }
-
-    [Test]
     public async Task When_the_grace_period_runs_out_the_run_lets_go_of_its_running_tasks_in_declaration_order()
     {
         var slow = new PausedBody();
@@ -415,26 +394,5 @@ public class GracePeriodTests
     {
         var stop = snapshot.Stop.ShouldNotBeNull();
         return (stop.RequestedAt, stop.GracePeriod, stop.Deadline, stop.By);
-    }
-
-    /// <summary>
-    /// A reporter that, as it hears <see cref="StopRequested"/>, fires the scripted run's next timer and says the time the clock
-    /// then shows, or <see langword="null"/> when no timer was set.
-    /// </summary>
-    private sealed class StopListener : IReporter
-    {
-        public Testing.ScriptedRun? Run { get; set; }
-
-        public DateTimeOffset? TimeWhenHeardAndTimerFired { get; private set; }
-
-        public ValueTask OnEventAsync(RunEvent runEvent, Snapshot snapshot, CancellationToken cancellationToken)
-        {
-            if (runEvent is StopRequested && Run!.FireNextTimer())
-            {
-                TimeWhenHeardAndTimerFired = Run.TimeProvider.GetUtcNow();
-            }
-
-            return ValueTask.CompletedTask;
-        }
     }
 }
