@@ -118,36 +118,22 @@ internal sealed class RunLoop
     {
         try
         {
-            Input? written = null;
             while (true)
             {
                 Input input;
-                var now = default(DateTimeOffset);
-                if (written is { } result)
+                while (!Inbox.TryTake(out input))
                 {
-                    input = result;
-                    written = null;
-                }
-                else
-                {
-                    while (!Inbox.TryTake(out input))
-                    {
-                        RebuildTheCurrentIfOutOfDate();
-                        await Inbox.WaitAsync();
-                    }
-
-                    // Kept as soon as it leaves the inbox, so that a fault from here on answers it.
-                    if (input.Kind is InputKind.CheckpointSave)
-                    {
-                        _lastSave = input.Save;
-                    }
-
-                    if (input.IsTimed)
-                    {
-                        now = _clock.GetUtcNow();
-                    }
+                    RebuildTheCurrentIfOutOfDate();
+                    await Inbox.WaitAsync();
                 }
 
+                // Kept as soon as it leaves the inbox, so that a fault from here on answers it.
+                if (input.Kind is InputKind.CheckpointSave)
+                {
+                    _lastSave = input.Save;
+                }
+
+                var now = input.IsTimed ? _clock.GetUtcNow() : default;
                 if (input.Kind is InputKind.ReportersDone)
                 {
                     break;
@@ -160,7 +146,12 @@ internal sealed class RunLoop
                     continue;
                 }
 
-                written = CarryOut(_core.Apply(input, now));
+                // A write's result continues the step the write is part of, so it is applied before the inbox is read again.
+                var written = CarryOut(_core.Apply(input, now));
+                while (written is { } result)
+                {
+                    written = CarryOut(_core.Apply(result, default));
+                }
             }
 
             Inbox.Close();
