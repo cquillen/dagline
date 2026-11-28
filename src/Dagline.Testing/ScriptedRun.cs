@@ -243,78 +243,58 @@ public sealed class ScriptedRun
 
     private bool PumpUntilTrue(Func<bool> condition, TimeSpan realTimeLimit)
     {
-        var started = TimeProvider.System.GetTimestamp();
-        while (true)
+        var limit = RealTimeLimit.StartingNow(realTimeLimit);
+        while (!PumpWhileQueued(condition, out var seen))
         {
-            var seen = _doorbell.Rings;
-            Pump();
-            if (condition())
+            if (!_doorbell.WaitAfter(seen, limit))
             {
-                return true;
-            }
-
-            if (!_host.HasWork && !_doorbell.WaitAfter(seen, Left(started, realTimeLimit)))
-            {
-                Pump();
-                return condition();
+                return PumpOnceMoreAndAsk(condition);
             }
         }
+
+        return true;
     }
 
     private async Task<bool> PumpUntilTrueAsync(Func<bool> condition, TimeSpan realTimeLimit)
     {
-        var started = TimeProvider.System.GetTimestamp();
+        var limit = RealTimeLimit.StartingNow(realTimeLimit);
+        while (!PumpWhileQueued(condition, out var seen))
+        {
+            if (!await limit.CompletesInTimeAsync(_doorbell.AfterAsync(seen)).ConfigureAwait(false))
+            {
+                return PumpOnceMoreAndAsk(condition);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Pumps until <paramref name="condition"/> holds or nothing is queued. <paramref name="seen"/> is the doorbell's count read
+    /// before the last pump, so a wait for a ring after it misses no work queued since.
+    /// </summary>
+    private bool PumpWhileQueued(Func<bool> condition, out long seen)
+    {
         while (true)
         {
-            var seen = _doorbell.Rings;
+            seen = _doorbell.Rings;
             Pump();
             if (condition())
             {
                 return true;
             }
 
-            if (_host.HasWork)
+            if (!_host.HasWork)
             {
-                continue;
-            }
-
-            var left = Left(started, realTimeLimit);
-            var rung = _doorbell.AfterAsync(seen);
-            if (left == Timeout.InfiniteTimeSpan)
-            {
-                await rung.ConfigureAwait(false);
-            }
-            else if (left == TimeSpan.Zero
-                || !await RingsWithinAsync(rung, left).ConfigureAwait(false))
-            {
-                Pump();
-                return condition();
+                return false;
             }
         }
     }
 
-    private static async Task<bool> RingsWithinAsync(Task rung, TimeSpan limit)
+    private bool PumpOnceMoreAndAsk(Func<bool> condition)
     {
-        try
-        {
-            await rung.WaitAsync(limit, TimeProvider.System).ConfigureAwait(false);
-            return true;
-        }
-        catch (TimeoutException)
-        {
-            return false;
-        }
-    }
-
-    private static TimeSpan Left(long started, TimeSpan limit)
-    {
-        if (limit == Timeout.InfiniteTimeSpan)
-        {
-            return limit;
-        }
-
-        var left = limit - TimeProvider.System.GetElapsedTime(started);
-        return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+        Pump();
+        return condition();
     }
 
     private ScriptedClock OwnedClock() => _clock ?? throw new InvalidOperationException(

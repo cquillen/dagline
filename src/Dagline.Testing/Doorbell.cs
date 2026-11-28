@@ -40,17 +40,16 @@ internal sealed class Doorbell
         waiting?.TrySetResult();
     }
 
-    /// <summary>Waits on the calling thread for a ring after <paramref name="seen"/>, for at most <paramref name="limit"/> of real time.</summary>
+    /// <summary>Waits on the calling thread for a ring after <paramref name="seen"/>, for at most the time left of <paramref name="limit"/>.</summary>
     /// <returns><see langword="false"/> when the limit ran out first.</returns>
-    public bool WaitAfter(long seen, TimeSpan limit)
+    public bool WaitAfter(long seen, RealTimeLimit limit)
     {
-        var started = TimeProvider.System.GetTimestamp();
         lock (_gate)
         {
             while (_rings == seen)
             {
-                var left = limit == Timeout.InfiniteTimeSpan ? Timeout.InfiniteTimeSpan : limit - TimeProvider.System.GetElapsedTime(started);
-                if (left != Timeout.InfiniteTimeSpan && left <= TimeSpan.Zero)
+                var left = limit.Left;
+                if (left == TimeSpan.Zero)
                 {
                     return false;
                 }
