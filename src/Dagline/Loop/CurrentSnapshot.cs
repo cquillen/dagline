@@ -22,8 +22,7 @@ namespace Dagline;
 /// <param name="samples">The tasks' samples, which their contexts write.</param>
 internal sealed class CurrentSnapshot(TaskSamples samples) : ISnapshotSource
 {
-    private volatile Snapshot? _published;
-    private volatile int[] _sampled = [];
+    private volatile Publication? _publication;
     private volatile Laid? _lastRead;
 
     /// <summary>The published snapshot with the progress of its running tasks laid over it as it is now.</summary>
@@ -32,8 +31,7 @@ internal sealed class CurrentSnapshot(TaskSamples samples) : ISnapshotSource
         get
         {
             // The loop publishes the run as it is at the start before the run is handed to anyone, so a read always finds one.
-            var published = _published!;
-            var sampled = _sampled;
+            var (published, sampled) = _publication!;
             if (sampled.Length == 0)
             {
                 return published;
@@ -60,22 +58,20 @@ internal sealed class CurrentSnapshot(TaskSamples samples) : ISnapshotSource
     /// The snapshot as of the last event the loop published, or as of the last rebuild, with no progress laid over it since. For
     /// the tasks' contexts, which read only what progress never changes.
     /// </summary>
-    public Snapshot Published => _published!;
+    public Snapshot Published => _publication!.Snapshot;
 
     /// <summary>
-    /// Makes <paramref name="snapshot"/> the current one, with <paramref name="sampled"/> the positions of the tasks running in it.
-    /// For the loop alone.
+    /// Makes <paramref name="snapshot"/> the current one, with <paramref name="sampled"/> the positions of the tasks whose progress
+    /// a read lays over it, as one value, so a read never pairs a snapshot with the positions of another. For the loop alone.
     /// </summary>
-    /// <remarks>
-    /// The two are written apart, the positions first, so a read may pair a snapshot with the positions of the next. That is
-    /// harmless: only a task running in the snapshot read is laid over it, and one that has stopped running keeps the progress the
-    /// loop laid over it as it was published.
-    /// </remarks>
-    public void Publish(Snapshot snapshot, int[] sampled)
-    {
-        _sampled = sampled;
-        _published = snapshot;
-    }
+    /// <param name="snapshot">The snapshot.</param>
+    /// <param name="sampled">
+    /// The positions of the tasks running in it, or <see langword="null"/> to keep those published last: the loop gives them only
+    /// with the last event of an input's effects. Until then a read may find a task that has stopped running, which it skips, and
+    /// miss one that has started in those effects, whose body starts after the publish of its start, so it has no progress to show yet.
+    /// </param>
+    public void Publish(Snapshot snapshot, int[]? sampled)
+        => _publication = new Publication(snapshot, sampled ?? _publication?.Sampled ?? []);
 
     private Snapshot LayProgressOver(Snapshot published, int[] sampled)
     {
@@ -97,6 +93,9 @@ internal sealed class CurrentSnapshot(TaskSamples samples) : ISnapshotSource
 
         return laid is null ? published : published.WithNodes(CollectionsMarshal.AsSpan(laid));
     }
+
+    /// <summary>A snapshot made the current one, and the positions of the tasks running in it.</summary>
+    private sealed record Publication(Snapshot Snapshot, int[] Sampled);
 
     /// <summary>A read of the current snapshot: the published one it was laid over, the versions of the samples it read, and what it gave.</summary>
     private sealed record Laid(Snapshot Published, long Versions, Snapshot Snapshot);

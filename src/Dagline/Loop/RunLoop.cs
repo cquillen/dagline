@@ -179,6 +179,7 @@ internal sealed class RunLoop
     private Input? CarryOut(IReadOnlyList<Effect> effects)
     {
         Input? written = null;
+        var lastPublish = LastPublishIn(effects);
 
         // Indexed, not enumerated, so that no enumerator is allocated for each input.
         for (var i = 0; i < effects.Count; i++)
@@ -190,7 +191,8 @@ internal sealed class RunLoop
                     written = Write(effect.Entries!, effect.Flush);
                     break;
                 case EffectKind.Publish:
-                    Publish(effect.Event!, effect.Change);
+                    var snapshot = _core.SnapshotAfter(effect.Change);
+                    Publish(effect.Event!, snapshot, i == lastPublish ? _core.Sampled : null);
                     break;
                 case EffectKind.StartBody:
                     StartBody(effect.Task!);
@@ -255,15 +257,30 @@ internal sealed class RunLoop
         }
     }
 
-    /// <summary>
-    /// Builds the snapshot just after an event, makes it the current one, then hands the event to the reporters, so a reporter
-    /// never reads a current snapshot older than an event it holds.
-    /// </summary>
-    private void Publish(RunEvent runEvent, SnapshotChange change)
+    // The positions of the running tasks change for a reader of the current snapshot only with the last publish of an input's
+    // effects, rather than with each start and settle: the core rebuilds them each time they are asked for after a change.
+    private static int LastPublishIn(IReadOnlyList<Effect> effects)
     {
-        var snapshot = _core.SnapshotAfter(change);
+        for (var i = effects.Count - 1; i >= 0; i--)
+        {
+            if (effects[i].Kind is EffectKind.Publish)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// Makes the snapshot just after an event the current one, then hands the event to the reporters, so a reporter never reads a
+    /// current snapshot older than an event it holds. The positions of the tasks running in it go with the last publish of an
+    /// input's effects, and are <see langword="null"/> for any other, which keeps those published last.
+    /// </summary>
+    private void Publish(RunEvent runEvent, Snapshot snapshot, int[]? sampled)
+    {
         _currentIsOutOfDate = false;
-        Source.Publish(snapshot, _core.Sampled);
+        Source.Publish(snapshot, sampled);
         _delivery.Publish(runEvent, snapshot);
     }
 
