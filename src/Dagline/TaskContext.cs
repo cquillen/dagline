@@ -87,8 +87,10 @@ public sealed class TaskContext
     /// A run that is never stopped never signals it, and a drain never does: a task cannot tell that the run is draining.
     /// It is the run's own token, not the one the app passed to <see cref="Runner.RunAsync"/>: the app's token cancelled is heard
     /// by the run, which applies it as a stop. The token reads as signalled from the step that applies the stop, and so before
-    /// <see cref="Runner.RunAsync"/> returns. The callbacks registered on it run afterwards on the thread pool, never while the run
-    /// holds its lock, so a callback may call this context, and the run does not wait for them: it may return while one is still running.
+    /// <see cref="Runner.RunAsync"/> returns. The run does not wait for the callbacks registered on it: it may return while one is
+    /// still running. Where they run is the run's host's choice (<see cref="IRunHost.Signal"/>). In an app they run on the thread
+    /// pool, never on the run's loop. In a scripted run of <c>Dagline.Testing</c> they run on the test's thread as it pumps the loop.
+    /// Either way a callback may call this context: no call of it blocks on the run.
     /// </para>
     /// <para>
     /// Once a stop has been requested, a task ends as follows. A failure recorded with <see cref="Fail"/> wins: the task fails

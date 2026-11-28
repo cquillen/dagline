@@ -343,7 +343,7 @@ internal sealed class StepCore
             ApplyStop(StopRequester.App);
         }
 
-        StartWhatFitsUnlessTheJournalFailed();
+        StartWhatFits();
     }
 
     /// <summary>
@@ -509,21 +509,6 @@ internal sealed class StepCore
 
         MakeReady();
         AnnounceSettledGroups(settledGroups);
-        StartWhatFitsUnlessTheJournalFailed();
-    }
-
-    /// <summary>
-    /// Starts the ready tasks that fit, as <see cref="StartWhatFits"/> does, unless a write has failed: then Dagline applies a stop
-    /// in their place, unless one has been applied, so that nothing starts that could not be recorded.
-    /// </summary>
-    private void StartWhatFitsUnlessTheJournalFailed()
-    {
-        if (_writeFailure is not null && !HasStopped)
-        {
-            Stop(StopRequester.Dagline);
-            return;
-        }
-
         StartWhatFits();
     }
 
@@ -539,10 +524,17 @@ internal sealed class StepCore
     /// <summary>
     /// Tries the ready tasks in declaration order and starts each one whose slots it can take. The
     /// starts are recorded, not flushed, and published and their bodies started once that write lands. With nothing to start,
-    /// the run ends if nothing is running and nothing is ready.
+    /// the run ends if nothing is running and nothing is ready. After a failed write nothing starts: Dagline applies a stop in
+    /// place of the starts, unless one has been applied, so that nothing starts that could not be recorded.
     /// </summary>
     private void StartWhatFits()
     {
+        if (_writeFailure is not null && !HasStopped)
+        {
+            Stop(StopRequester.Dagline);
+            return;
+        }
+
         if (IsEndingEarly)
         {
             EndIfDone();
@@ -757,14 +749,13 @@ internal sealed class StepCore
 
     /// <summary>
     /// The write of a save failed: the save is refused with the failure, so the task that made it learns its checkpoint was not
-    /// kept, and then Dagline applies a stop, unless one has been applied.
+    /// kept.
     /// </summary>
     private void SaveNotRecorded(Exception failure)
     {
         var (task, save) = _saving!.Value;
         _saving = null;
         _effects.Add(Effect.SaveNotWritten(task, save, failure));
-        StartWhatFitsUnlessTheJournalFailed();
     }
 
     /// <summary>
@@ -893,7 +884,6 @@ internal sealed class StepCore
         {
             case AfterWrite.Starts:
                 StartsNotRecorded();
-                StartWhatFitsUnlessTheJournalFailed();
                 break;
             case AfterWrite.Save:
                 SaveNotRecorded(failure);
@@ -902,8 +892,11 @@ internal sealed class StepCore
                 // The run's start and settles go on as though written, and stop in place of any start. The end keeps the outcome
                 // the run reached, since the run had ended before its write failed.
                 Continue(follows);
-                break;
+                return;
         }
+
+        // Which, once a write has failed, starts nothing: Dagline stops the run, unless a stop has been applied.
+        StartWhatFits();
     }
 
     private void Continue(AfterWrite follows)
