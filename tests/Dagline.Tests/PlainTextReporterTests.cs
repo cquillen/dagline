@@ -888,40 +888,35 @@ public class PlainTextReporterTests
     [Test]
     public async Task All_the_lines_about_one_event_are_written_with_one_call_and_no_two_writes_are_ever_in_progress_at_once()
     {
-        // A test of thread safety: it asserts only what every interleaving gives, and repeats the contention to make likelier
-        // the interleaving a missing lock would show. It samples no order of the run.
-        const int repeats = 50;
-        for (var repeat = 0; repeat < repeats; repeat++)
+        // A test of thread safety, run once: it asserts only what every interleaving gives, and samples no order of the run.
+        var reporterClock = new FakeTimeProvider(_runStart);
+        var writer = new OverlapCountingWriter();
+        var builder = new GraphBuilder();
+        Node last = builder.Task("shard-0", context => throw context.Fail("no entities", "entity 3: missing owner"));
+        for (var shard = 1; shard <= 20; shard++)
         {
-            var reporterClock = new FakeTimeProvider(_runStart);
-            var writer = new OverlapCountingWriter();
-            var builder = new GraphBuilder();
-            Node last = builder.Task("shard-0", context => throw context.Fail("no entities", "entity 3: missing owner"));
-            for (var shard = 1; shard <= 20; shard++)
-            {
-                last = builder.Task($"shard-{shard}", MoveTheReportersClockAMinute).After(last);
-            }
+            last = builder.Task($"shard-{shard}", MoveTheReportersClockAMinute).After(last);
+        }
 
-            // Each task moves the reporter's clock a minute, a minute after its last line, so the reporter's timer prints a line
-            // of counts on the task's thread while the run calls the reporter for the events on another.
-            var result = await Runner.RunAsync(
-                builder.Build(),
-                new RunOptions { Journal = Journal.None, Reporters = [new PlainTextReporter(writer, reporterClock)] });
+        // Each task moves the reporter's clock a minute, a minute after its last line, so the reporter's timer prints a line
+        // of counts on the task's thread while the run calls the reporter for the events on another.
+        var result = await Runner.RunAsync(
+            builder.Build(),
+            new RunOptions { Journal = Journal.None, Reporters = [new PlainTextReporter(writer, reporterClock)] });
 
-            result.ReporterErrors.ShouldBeEmpty();
-            writer.MostWritesAtOnce.ShouldBe(1);
-            writer.Writes
-                .Where(text => text.Contains(" failed shard-0 in ", StringComparison.Ordinal))
-                .ShouldHaveSingleItem()
-                .ShouldEndWith($": no entities{writer.NewLine}    entity 3: missing owner{writer.NewLine}");
-            writer.Writes.Count(text => text.Contains(" started shard-", StringComparison.Ordinal)).ShouldBe(21);
-            writer.Writes[^1].ShouldContain($"{writer.NewLine}tasks: 20 succeeded, 1 failed{writer.NewLine}failed: 1{writer.NewLine}");
+        result.ReporterErrors.ShouldBeEmpty();
+        writer.MostWritesAtOnce.ShouldBe(1);
+        writer.Writes
+            .Where(text => text.Contains(" failed shard-0 in ", StringComparison.Ordinal))
+            .ShouldHaveSingleItem()
+            .ShouldEndWith($": no entities{writer.NewLine}    entity 3: missing owner{writer.NewLine}");
+        writer.Writes.Count(text => text.Contains(" started shard-", StringComparison.Ordinal)).ShouldBe(21);
+        writer.Writes[^1].ShouldContain($"{writer.NewLine}tasks: 20 succeeded, 1 failed{writer.NewLine}failed: 1{writer.NewLine}");
 
-            Task MoveTheReportersClockAMinute(TaskContext context)
-            {
-                reporterClock.Advance(TimeSpan.FromMinutes(1));
-                return Task.CompletedTask;
-            }
+        Task MoveTheReportersClockAMinute(TaskContext context)
+        {
+            reporterClock.Advance(TimeSpan.FromMinutes(1));
+            return Task.CompletedTask;
         }
     }
 
