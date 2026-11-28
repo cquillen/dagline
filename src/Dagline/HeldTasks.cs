@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Dagline;
 
 /// <summary>
@@ -46,23 +48,13 @@ internal sealed class HeldTasks
     {
         _slots = slots;
         _limitSetOf = new int[graph.Nodes.Length];
-        Dictionary<string, int> limitSets = [];
-        List<int[]> limitsOf = [];
+        var limitSets = new LimitSets();
         foreach (var task in graph.Tasks)
         {
-            int[] limits = [.. task.HeldLimits.Distinct().Order()];
-            var key = string.Join(',', limits);
-            if (!limitSets.TryGetValue(key, out var limitSet))
-            {
-                limitSet = limitsOf.Count;
-                limitSets.Add(key, limitSet);
-                limitsOf.Add(limits);
-            }
-
-            _limitSetOf[task.Position] = limitSet;
+            _limitSetOf[task.Position] = limitSets.Of(task.HeldLimits);
         }
 
-        _limitsOf = [.. limitsOf];
+        _limitsOf = [.. limitSets.Limits];
         _tasksOf = [.. _limitsOf.Select(_ => new SortedSet<int>())];
         _waitsUnder = new int[_limitsOf.Length];
         _waitingUnder = [.. graph.LimitNames.Select(_ => new SortedSet<(int Position, int LimitSet)>())];
@@ -190,6 +182,54 @@ internal sealed class HeldTasks
         if (_isGivenBack[limit] && _waitingUnder[limit].Count > 0)
         {
             _offered.Enqueue(limit, _waitingUnder[limit].Min.Position);
+        }
+    }
+
+    /// <summary>
+    /// Numbers each set of limits in the order a task first holds it, each set as its limits in ascending order. Most tasks hold
+    /// no limit or one, so those sets are found without building a key.
+    /// </summary>
+    private sealed class LimitSets
+    {
+        private readonly Dictionary<int, int> _ofOneLimit = [];
+        private readonly Dictionary<string, int> _ofSeveral = [];
+        private int? _ofNone;
+
+        /// <summary>The limits of each set, by its number.</summary>
+        public List<int[]> Limits { get; } = [];
+
+        /// <summary>The number of the set of <paramref name="held"/>, which holds each limit once.</summary>
+        public int Of(ImmutableArray<int> held)
+        {
+            switch (held.Length)
+            {
+                case 0:
+                    return _ofNone ??= Add([]);
+                case 1:
+                    if (!_ofOneLimit.TryGetValue(held[0], out var ofOne))
+                    {
+                        ofOne = Add([held[0]]);
+                        _ofOneLimit.Add(held[0], ofOne);
+                    }
+
+                    return ofOne;
+                default:
+                    int[] limits = [.. held.Order()];
+                    var key = string.Join(',', limits);
+                    if (!_ofSeveral.TryGetValue(key, out var ofSeveral))
+                    {
+                        ofSeveral = Add(limits);
+                        _ofSeveral.Add(key, ofSeveral);
+                    }
+
+                    return ofSeveral;
+            }
+        }
+
+        private int Add(int[] limits)
+        {
+            Limits.Add(limits);
+            return Limits.Count - 1;
         }
     }
 }
