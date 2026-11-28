@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -25,13 +26,13 @@ public class RunLoopTests
     ];
 
     [Test]
-    public async Task A_scripted_chain_runs_to_complete_on_the_test_thread_with_each_event_in_order()
+    public void A_scripted_chain_runs_to_complete_on_the_test_thread_with_each_event_in_order()
     {
         var reporter = new RecordingReporter();
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        var run = ScriptedDriver.Start(Chain(), new RunOptions { Journal = Journal.None, Reporters = [reporter], TimeProvider = clock });
+        var run = ScriptedRun.Start(Chain(), new RunOptions { Journal = Journal.None, Reporters = [reporter], TimeProvider = clock });
 
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         result.ReporterErrors.ShouldBeEmpty();
@@ -40,39 +41,39 @@ public class RunLoopTests
         result.Snapshot.Counts[NodeStatus.Succeeded].ShouldBe(3);
         result.Snapshot.Nodes.ShouldAllBe(task => task.Status == NodeStatus.Succeeded);
         reporter.Snapshots[^1].ShouldBeSameAs(result.Snapshot);
-        run.Current.ShouldBeSameAs(result.Snapshot);
+        run.Run.Current.ShouldBeSameAs(result.Snapshot);
     }
 
     [Test]
-    public async Task A_body_s_end_is_posted_to_the_inbox_and_applied_only_when_the_loop_is_pumped()
+    public void A_body_s_end_is_posted_to_the_inbox_and_applied_only_when_the_loop_is_pumped()
     {
         var prepare = new PausedBody();
         var builder = new GraphBuilder();
         var prepareTask = builder.Task("prepare", prepare.Body);
         builder.Task("load", _ => Task.CompletedTask).Requires(prepareTask);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
 
         run.Pump();
-        run.Current[prepareTask.Path].Status.ShouldBe(NodeStatus.Running);
+        run.Run.Current[prepareTask.Path].Status.ShouldBe(NodeStatus.Running);
         prepare.Release();
         run.PumpBodies().ShouldBe(1);
-        var beforeTheLoop = run.Current;
+        var beforeTheLoop = run.Run.Current;
 
         beforeTheLoop[prepareTask.Path].Status.ShouldBe(NodeStatus.Running);
         run.PumpLoop().ShouldBe(1);
-        run.Current[prepareTask.Path].Status.ShouldBe(NodeStatus.Succeeded);
-        (await run.Finish()).Outcome.ShouldBe(RunOutcome.Complete);
+        run.Run.Current[prepareTask.Path].Status.ShouldBe(NodeStatus.Succeeded);
+        run.Finish(TimeSpan.Zero).Outcome.ShouldBe(RunOutcome.Complete);
     }
 
     [Test]
-    public async Task The_loop_reads_the_clock_once_for_each_input_it_takes_that_carries_a_time()
+    public void The_loop_reads_the_clock_once_for_each_input_it_takes_that_carries_a_time()
     {
         var reporter = new RecordingReporter();
         var clock = new CountingClock();
-        var run = ScriptedDriver.Start(Chain(), new RunOptions { Journal = Journal.None, Reporters = [reporter], TimeProvider = clock });
+        var run = ScriptedRun.Start(Chain(), new RunOptions { Journal = Journal.None, Reporters = [reporter], TimeProvider = clock });
 
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         // The start, three bodies' ends, and the reporters being done.
         clock.Reads.ShouldBe(5);
@@ -87,7 +88,7 @@ public class RunLoopTests
     }
 
     [Test]
-    public async Task The_message_detail_lines_and_a_reported_failure_leave_the_clock_alone_and_a_warning_and_a_wait_each_read_it_once()
+    public void The_message_detail_lines_and_a_reported_failure_leave_the_clock_alone_and_a_warning_and_a_wait_each_read_it_once()
     {
         var reported = new TaskCompletionSource();
         var warned = new TaskCompletionSource();
@@ -112,7 +113,7 @@ public class RunLoopTests
             await ends.Task;
         });
         var clock = new CountingClock();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [new RecordingReporter()], TimeProvider = clock });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [new RecordingReporter()], TimeProvider = clock });
         run.Pump();
         var readsAtTheStart = clock.Reads;
 
@@ -133,7 +134,7 @@ public class RunLoopTests
         clock.Reads.ShouldBe(readsAtTheStart + 3);
 
         ends.SetResult();
-        (await run.Finish()).Outcome.ShouldBe(RunOutcome.Incomplete);
+        run.Finish(TimeSpan.Zero).Outcome.ShouldBe(RunOutcome.Incomplete);
     }
 
     [Test]
@@ -156,7 +157,7 @@ public class RunLoopTests
         var onThePool = new RecordingReporter();
         var graph = Chain();
 
-        await ScriptedDriver.Start(graph, new RunOptions { Journal = Journal.None, Reporters = [scripted], TimeProvider = clock }).Finish();
+        ScriptedRun.Start(graph, new RunOptions { Journal = Journal.None, Reporters = [scripted], TimeProvider = clock }).Finish(TimeSpan.Zero);
         await Runner.RunAsync(graph, new RunOptions { Journal = Journal.None, Reporters = [onThePool], TimeProvider = clock });
 
         scripted.Lines.ShouldBe(_chainLines);
@@ -174,9 +175,9 @@ public class RunLoopTests
         var graph = Chain();
 
         await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(onThePoolDirectory.Path), Reporters = [onThePool], TimeProvider = clock });
-        var result = await ScriptedDriver
+        var result = ScriptedRun
             .Start(graph, new RunOptions { Journal = Journal.New(scriptedDirectory.Path), Reporters = [scripted], TimeProvider = clock })
-            .Finish();
+            .Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         Described(scripted).ShouldBe(Described(onThePool));
@@ -216,9 +217,9 @@ public class RunLoopTests
         await Runner.RunAsync(
             graph,
             new RunOptions { Journal = Journal.Continue(onThePoolDirectory.Path, id), Reporters = [onThePool], TimeProvider = clock });
-        var result = await ScriptedDriver
+        var result = ScriptedRun
             .Start(graph, new RunOptions { Journal = Journal.Continue(scriptedDirectory.Path, id), Reporters = [scripted], TimeProvider = clock })
-            .Finish();
+            .Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         result.Snapshot.Counts.EarlierSuccesses.ShouldBe(1);
@@ -253,9 +254,9 @@ public class RunLoopTests
         await Runner.RunAsync(
             graph,
             new RunOptions { Journal = Journal.Continue(onThePoolDirectory.Path, id), Reporters = [onThePool], TimeProvider = clock });
-        var result = await ScriptedDriver
+        var result = ScriptedRun
             .Start(graph, new RunOptions { Journal = Journal.Continue(scriptedDirectory.Path, id), Reporters = [scripted], TimeProvider = clock })
-            .Finish();
+            .Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         result.Snapshot[load.Path].IsEarlierSuccess.ShouldBeTrue();
@@ -266,13 +267,13 @@ public class RunLoopTests
     }
 
     [Test]
-    public async Task A_reporter_that_hears_the_run_ended_can_continue_the_journal_at_once()
+    public void A_reporter_that_hears_the_run_ended_can_continue_the_journal_at_once()
     {
         using var directory = new TemporaryDirectory();
         var continuer = new ContinuingReporter(directory.Path);
-        var driver = ScriptedDriver.Start(Chain(), new RunOptions { Journal = Journal.New(directory.Path), Reporters = [continuer] });
+        var driver = ScriptedRun.Start(Chain(), new RunOptions { Journal = Journal.New(directory.Path), Reporters = [continuer] });
 
-        var result = await driver.Finish();
+        var result = driver.Finish(TimeSpan.Zero);
 
         continuer.ContinuedRun.ShouldBe(2);
         result.Outcome.ShouldBe(RunOutcome.Complete);
@@ -285,15 +286,15 @@ public class RunLoopTests
         var export = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("export", export.Body);
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock });
         run.Pump();
         var context = await export.Started;
 
         // The stop is the second input the loop takes, and its read of the clock throws.
-        run.Stop();
+        run.Run.Stop();
         run.Pump();
 
-        var fault = await Should.ThrowAsync<InvalidOperationException>(run.Result);
+        var fault = await Should.ThrowAsync<InvalidOperationException>(run.Run.Result);
         fault.Message.ShouldBe(CountingClock.Failure);
         var afterTheFault = context.SaveCheckpointAsync("job-17");
         afterTheFault.IsCompleted.ShouldBeTrue();
@@ -305,11 +306,11 @@ public class RunLoopTests
     {
         using var temporary = new TemporaryDirectory();
         var clock = new CountingClock { FailAtRead = 3 };
-        var run = ScriptedDriver.Start(Chain(), new RunOptions { Journal = Journal.New(temporary.Path), TimeProvider = clock });
+        var run = ScriptedRun.Start(Chain(), new RunOptions { Journal = Journal.New(temporary.Path), TimeProvider = clock });
 
         run.Pump();
 
-        await Should.ThrowAsync<InvalidOperationException>(run.Result);
+        await Should.ThrowAsync<InvalidOperationException>(run.Run.Result);
         var listed = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
         listed.Ending.ShouldBe(JournalEnding.Died);
     }
@@ -353,9 +354,9 @@ public class RunLoopTests
         {
             if (runEvent is RunEnded)
             {
-                var continued = await ScriptedDriver
+                var continued = ScriptedRun
                     .Start(Chain(), new RunOptions { Journal = Journal.Continue(directory, snapshot.Journal!.Id) }, cancellationToken)
-                    .Finish();
+                    .Finish(TimeSpan.Zero);
                 ContinuedRun = continued.Snapshot.Journal!.Run;
             }
         }

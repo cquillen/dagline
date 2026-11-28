@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -17,8 +18,8 @@ public class ConsoleStopTests
         console.PressCtrlC().ShouldBeTrue();
         run.Pump();
 
-        run.Current.Drain.ShouldNotBeNull();
-        run.Current.Stop.ShouldBeNull();
+        run.Run.Current.Drain.ShouldNotBeNull();
+        run.Run.Current.Stop.ShouldBeNull();
     }
 
     [Test]
@@ -31,8 +32,8 @@ public class ConsoleStopTests
         console.PressCtrlC().ShouldBeTrue();
         run.Pump();
 
-        run.Current.Drain.ShouldNotBeNull();
-        run.Current.Stop!.By.ShouldBe(StopRequester.App);
+        run.Run.Current.Drain.ShouldNotBeNull();
+        run.Run.Current.Stop!.By.ShouldBe(StopRequester.App);
         (await work.Started).CancellationToken.IsCancellationRequested.ShouldBeTrue();
     }
 
@@ -45,8 +46,8 @@ public class ConsoleStopTests
         console.SendSigterm().ShouldBeTrue();
         run.Pump();
 
-        run.Current.Stop!.By.ShouldBe(StopRequester.App);
-        run.Current.Drain.ShouldBeNull();
+        run.Run.Current.Stop!.By.ShouldBe(StopRequester.App);
+        run.Run.Current.Drain.ShouldBeNull();
     }
 
     [Test]
@@ -59,8 +60,8 @@ public class ConsoleStopTests
         console.SendSigterm().ShouldBeTrue();
         run.Pump();
 
-        run.Current.Drain.ShouldNotBeNull();
-        run.Current.Stop.ShouldNotBeNull();
+        run.Run.Current.Drain.ShouldNotBeNull();
+        run.Run.Current.Stop.ShouldNotBeNull();
     }
 
     [Test]
@@ -75,7 +76,7 @@ public class ConsoleStopTests
         console.PressCtrlC().ShouldBeFalse();
         run.Pump();
 
-        run.Current.Drain.ShouldBeNull();
+        run.Run.Current.Drain.ShouldBeNull();
     }
 
     [Test]
@@ -88,8 +89,8 @@ public class ConsoleStopTests
         console.PressCtrlC().ShouldBeTrue();
         run.Pump();
 
-        run.Current.Drain.ShouldNotBeNull();
-        run.Current.Stop.ShouldBeNull();
+        run.Run.Current.Drain.ShouldNotBeNull();
+        run.Run.Current.Stop.ShouldBeNull();
     }
 
     [Test]
@@ -115,8 +116,8 @@ public class ConsoleStopTests
         console.SendSigterm().ShouldBeFalse();
         run.Pump();
 
-        run.Current.Drain.ShouldBeNull();
-        run.Current.Stop.ShouldBeNull();
+        run.Run.Current.Drain.ShouldBeNull();
+        run.Run.Current.Stop.ShouldBeNull();
     }
 
     [Test]
@@ -142,12 +143,12 @@ public class ConsoleStopTests
         result.Snapshot.Stop.ShouldBeNull();
     }
 
-    private static (ScriptedDriver Run, PausedBody Work) StartedWithATaskRunning()
+    private static (ScriptedRun Run, PausedBody Work) StartedWithATaskRunning()
     {
         var work = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("work", work.Body);
-        var run = ScriptedDriver.Start(
+        var run = ScriptedRun.Start(
             builder.Build(),
             new RunOptions { Journal = Journal.None, TimeProvider = new FakeTimeProvider(), GracePeriod = TimeSpan.FromMinutes(1) });
         run.Pump();

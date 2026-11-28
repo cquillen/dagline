@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -14,19 +15,19 @@ public class ReporterWaitTests
     private static readonly TimeSpan _reporterWait = TimeSpan.FromSeconds(30);
 
     [Test]
-    public async Task A_reporter_still_busy_when_the_reporter_wait_runs_out_is_dropped_with_its_token_cancelled_and_its_queued_events_let_go()
+    public void A_reporter_still_busy_when_the_reporter_wait_runs_out_is_dropped_with_its_token_cancelled_and_its_queued_events_let_go()
     {
         var clock = new FakeTimeProvider(_runStart);
         var busy = new HeldReporter("prepare: ready -> running");
         var watching = new RecordingReporter();
-        var run = ScriptedDriver.Start(Chain(), Options(clock, busy, watching));
+        var run = ScriptedRun.Start(Chain(), Options(clock, busy, watching));
 
         run.Pump();
         clock.Advance(_reporterWait - TimeSpan.FromTicks(1));
         run.Pump();
-        var returnedBeforeTheWaitRanOut = run.Result.IsCompleted;
+        var returnedBeforeTheWaitRanOut = run.Run.Result.IsCompleted;
         clock.Advance(TimeSpan.FromTicks(1));
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         returnedBeforeTheWaitRanOut.ShouldBeFalse();
         result.Outcome.ShouldBe(RunOutcome.Complete);
@@ -40,14 +41,14 @@ public class ReporterWaitTests
     }
 
     [Test]
-    public async Task A_dropped_reporter_whose_call_comes_back_later_throwing_is_handed_nothing_more_and_changes_nothing()
+    public void A_dropped_reporter_whose_call_comes_back_later_throwing_is_handed_nothing_more_and_changes_nothing()
     {
         var clock = new FakeTimeProvider(_runStart);
         var busy = new HeldReporter("prepare: ready -> running");
-        var run = ScriptedDriver.Start(Chain(), Options(clock, busy));
+        var run = ScriptedRun.Start(Chain(), Options(clock, busy));
         run.Pump();
         clock.Advance(_reporterWait);
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         busy.Throw(new InvalidOperationException("the reporter threw once its call came back"));
         run.Pump();
@@ -57,12 +58,12 @@ public class ReporterWaitTests
     }
 
     [Test]
-    public async Task The_reporter_wait_is_measured_from_the_moment_the_run_s_end_is_queued_and_not_from_the_run_s_start()
+    public void The_reporter_wait_is_measured_from_the_moment_the_run_s_end_is_queued_and_not_from_the_run_s_start()
     {
         var clock = new FakeTimeProvider(_runStart);
         var prepare = new PausedBody();
         var busy = new HeldReporter("run ended: complete");
-        var run = ScriptedDriver.Start(Chain(prepare), Options(clock, busy));
+        var run = ScriptedRun.Start(Chain(prepare), Options(clock, busy));
         run.Pump();
 
         clock.Advance(_reporterWait);
@@ -70,25 +71,25 @@ public class ReporterWaitTests
         run.Pump();
         clock.Advance(_reporterWait - TimeSpan.FromTicks(1));
         run.Pump();
-        var returnedBeforeTheWaitRanOut = run.Result.IsCompleted;
+        var returnedBeforeTheWaitRanOut = run.Run.Result.IsCompleted;
         clock.Advance(TimeSpan.FromTicks(1));
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         returnedBeforeTheWaitRanOut.ShouldBeFalse();
         result.ReporterErrors.ShouldHaveSingleItem().Event.ShouldBeOfType<RunEnded>();
     }
 
     [Test]
-    public async Task A_reporter_whose_call_never_returns_holds_the_result_no_longer_than_the_reporter_wait()
+    public void A_reporter_whose_call_never_returns_holds_the_result_no_longer_than_the_reporter_wait()
     {
         var clock = new FakeTimeProvider(_runStart);
         var stuck = new HeldReporter("run ended: complete");
         var watching = new RecordingReporter();
-        var run = ScriptedDriver.Start(Chain(), Options(clock, stuck, watching));
+        var run = ScriptedRun.Start(Chain(), Options(clock, stuck, watching));
         run.Pump();
 
         clock.Advance(_reporterWait);
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         var error = result.ReporterErrors.ShouldHaveSingleItem();
@@ -102,14 +103,14 @@ public class ReporterWaitTests
     {
         var clock = new FakeTimeProvider(_runStart);
         var unpumped = new RecordingReporter();
-        var run = ScriptedDriver.Start(Chain(), Options(clock, unpumped));
+        var run = ScriptedRun.Start(Chain(), Options(clock, unpumped));
         while (run.PumpLoop() + run.PumpBodies() > 0)
         {
         }
 
         clock.Advance(_reporterWait);
         run.PumpLoop();
-        var result = await run.Result;
+        var result = await run.Run.Result;
 
         var error = result.ReporterErrors.ShouldHaveSingleItem();
         error.Reporter.ShouldBeSameAs(unpumped);
@@ -119,34 +120,34 @@ public class ReporterWaitTests
     }
 
     [Test]
-    public async Task A_reporter_that_finishes_after_the_wait_ran_out_but_before_the_loop_read_it_is_not_dropped()
+    public void A_reporter_that_finishes_after_the_wait_ran_out_but_before_the_loop_read_it_is_not_dropped()
     {
         var clock = new FakeTimeProvider(_runStart);
         var slow = new HeldReporter("run ended: complete");
-        var run = ScriptedDriver.Start(Chain(), Options(clock, slow));
+        var run = ScriptedRun.Start(Chain(), Options(clock, slow));
         run.Pump();
 
         clock.Advance(_reporterWait);
         slow.Release();
         run.PumpReporters();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.ReporterErrors.ShouldBeEmpty();
         slow.Tokens.ShouldAllBe(token => !token.IsCancellationRequested);
     }
 
     [Test]
-    public async Task A_reporter_that_throws_is_dropped_at_once_with_its_token_cancelled_and_the_run_carries_on_and_returns_without_waiting_the_reporter_wait()
+    public void A_reporter_that_throws_is_dropped_at_once_with_its_token_cancelled_and_the_run_carries_on_and_returns_without_waiting_the_reporter_wait()
     {
         var clock = new FakeTimeProvider(_runStart);
         var failure = new InvalidOperationException("the reporter cannot write");
         var throwing = new HeldReporter("prepare: ready -> running");
         var watching = new RecordingReporter();
-        var run = ScriptedDriver.Start(Chain(), Options(clock, throwing, watching));
+        var run = ScriptedRun.Start(Chain(), Options(clock, throwing, watching));
         run.Pump();
 
         throwing.Throw(failure);
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         var error = result.ReporterErrors.ShouldHaveSingleItem();
@@ -159,17 +160,17 @@ public class ReporterWaitTests
     }
 
     [Test]
-    public async Task A_busy_reporter_that_returns_within_the_reporter_wait_is_handed_every_event_and_never_has_its_token_cancelled()
+    public void A_busy_reporter_that_returns_within_the_reporter_wait_is_handed_every_event_and_never_has_its_token_cancelled()
     {
         var clock = new FakeTimeProvider(_runStart);
         var busy = new HeldReporter("prepare: ready -> running");
         var watching = new RecordingReporter();
-        var run = ScriptedDriver.Start(Chain(), Options(clock, busy, watching));
+        var run = ScriptedRun.Start(Chain(), Options(clock, busy, watching));
         run.Pump();
 
         clock.Advance(_reporterWait - TimeSpan.FromTicks(1));
         busy.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.ReporterErrors.ShouldBeEmpty();
         busy.Lines.ShouldBe(watching.Lines);
@@ -177,16 +178,16 @@ public class ReporterWaitTests
     }
 
     [Test]
-    public async Task A_reporter_that_had_handled_every_event_never_has_its_token_cancelled_when_another_is_dropped()
+    public void A_reporter_that_had_handled_every_event_never_has_its_token_cancelled_when_another_is_dropped()
     {
         var clock = new FakeTimeProvider(_runStart);
         var stuck = new HeldReporter("run ended: complete");
         var finished = new HeldReporter("no event has this line");
-        var run = ScriptedDriver.Start(Chain(), Options(clock, finished, stuck));
+        var run = ScriptedRun.Start(Chain(), Options(clock, finished, stuck));
         run.Pump();
 
         clock.Advance(_reporterWait);
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.ReporterErrors.ShouldHaveSingleItem().Reporter.ShouldBeSameAs(stuck);
         finished.Tokens.ShouldNotBeEmpty();
@@ -199,14 +200,14 @@ public class ReporterWaitTests
         var clock = new FakeTimeProvider(_runStart);
         var busy = new HeldReporter("run ended: complete");
         using var stop = new CancellationTokenSource();
-        var run = ScriptedDriver.Start(Chain(), Options(clock, busy), stop.Token);
+        var run = ScriptedRun.Start(Chain(), Options(clock, busy), stop.Token);
         run.Pump();
 
         await stop.CancelAsync();
         run.Pump();
-        var returnedOnTheCancellation = run.Result.IsCompleted;
+        var returnedOnTheCancellation = run.Run.Result.IsCompleted;
         busy.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         returnedOnTheCancellation.ShouldBeFalse();
         result.Outcome.ShouldBe(RunOutcome.Complete);
@@ -217,18 +218,18 @@ public class ReporterWaitTests
     }
 
     [Test]
-    public async Task An_unlimited_reporter_wait_waits_for_as_long_as_the_reporters_take()
+    public void An_unlimited_reporter_wait_waits_for_as_long_as_the_reporters_take()
     {
         var clock = new FakeTimeProvider(_runStart);
         var slow = new HeldReporter("run ended: complete");
-        var run = ScriptedDriver.Start(Chain(), Options(clock, slow) with { ReporterWait = Timeout.InfiniteTimeSpan });
+        var run = ScriptedRun.Start(Chain(), Options(clock, slow) with { ReporterWait = Timeout.InfiniteTimeSpan });
         run.Pump();
 
         clock.Advance(TimeSpan.FromDays(400));
         run.Pump();
-        var returnedWhileBusy = run.Result.IsCompleted;
+        var returnedWhileBusy = run.Run.Result.IsCompleted;
         slow.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         returnedWhileBusy.ShouldBeFalse();
         result.ReporterErrors.ShouldBeEmpty();
@@ -236,7 +237,7 @@ public class ReporterWaitTests
     }
 
     [Test]
-    public async Task A_reporter_never_reads_a_current_snapshot_older_than_an_event_it_holds_and_every_reporter_receives_the_same_events()
+    public void A_reporter_never_reads_a_current_snapshot_older_than_an_event_it_holds_and_every_reporter_receives_the_same_events()
     {
         var first = new PausedBody();
         var second = new PausedBody();
@@ -246,7 +247,7 @@ public class ReporterWaitTests
         builder.Task("third", _ => Task.CompletedTask).Requires(secondTask);
         var checking = new CurrentCheckingReporter();
         var watching = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [checking, watching] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [checking, watching] });
 
         run.PumpLoop();
         run.PumpReporters();
@@ -262,7 +263,7 @@ public class ReporterWaitTests
         run.PumpReporters();
         run.PumpLoop();
         run.PumpReporters();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         checking.Lines.ShouldBe(watching.Lines);
         checking.Lines[^1].ShouldBe("run ended: complete");
@@ -349,14 +350,14 @@ public class ReporterWaitTests
     {
         var clock = new FakeTimeProvider(_runStart);
         var unpumped = new RecordingReporter();
-        var run = ScriptedDriver.Start(Chain(), Options(clock, unpumped) with { ReporterWait = TimeSpan.Zero });
+        var run = ScriptedRun.Start(Chain(), Options(clock, unpumped) with { ReporterWait = TimeSpan.Zero });
 
         while (run.PumpLoop() + run.PumpBodies() > 0)
         {
         }
 
-        run.Result.IsCompleted.ShouldBeTrue();
-        var result = await run.Result;
+        run.Run.Result.IsCompleted.ShouldBeTrue();
+        var result = await run.Run.Result;
         result.ReporterErrors.ShouldHaveSingleItem().Reporter.ShouldBeSameAs(unpumped);
         clock.GetUtcNow().ShouldBe(_runStart);
     }

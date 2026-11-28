@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -17,16 +18,16 @@ public class TaskReportTests
         var builder = new GraphBuilder();
         var loadTask = builder.Task("load", load.Body);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
         var context = await load.Started;
 
         context.AddWarning("entity 9 has no region");
-        var whenTheCallReturns = run.Current[loadTask.Path];
+        var whenTheCallReturns = run.Run.Current[loadTask.Path];
         run.PumpLoop().ShouldBe(1);
-        var onceApplied = run.Current[loadTask.Path];
+        var onceApplied = run.Run.Current[loadTask.Path];
         load.Release();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         whenTheCallReturns.Warnings.ShouldBeEmpty();
         onceApplied.Warnings.ShouldBe(["entity 9 has no region"]);
@@ -48,7 +49,7 @@ public class TaskReportTests
         var builder = new GraphBuilder();
         var jobTask = builder.Task("job", job.Body);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
         var context = await job.Started;
 
@@ -56,13 +57,13 @@ public class TaskReportTests
         var second = context.BeginWaiting("job 18 to finish");
         first.Dispose();
         run.Pump();
-        var whileTheSecondIsOpen = run.Current[jobTask.Path];
+        var whileTheSecondIsOpen = run.Run.Current[jobTask.Path];
         second.Dispose();
         second.Dispose();
         run.Pump();
-        var onceBothHaveClosed = run.Current[jobTask.Path];
+        var onceBothHaveClosed = run.Run.Current[jobTask.Path];
         job.Release();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         whileTheSecondIsOpen.WaitingText.ShouldBe("job 17 to finish");
         onceBothHaveClosed.WaitingSince.ShouldBeNull();
@@ -85,14 +86,14 @@ public class TaskReportTests
         var builder = new GraphBuilder();
         var jobTask = builder.Task("job", job.Body);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
         var context = await job.Started;
 
         var leftOpen = context.BeginWaiting("job 17 to finish");
         run.Pump();
         job.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
         leftOpen.Dispose();
         run.Pump();
 
@@ -119,7 +120,7 @@ public class TaskReportTests
         var builder = new GraphBuilder();
         var loadTask = builder.Task("load", load.Body);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
         var context = await load.Started;
         var eventsBefore = reporter.Events.Count;
@@ -127,13 +128,13 @@ public class TaskReportTests
         context.SetMessage("checking entities");
         context.AddDetail("tenant-a: 25 entities", "tenant-b: none");
         context.SetMessage("checked 40 entities");
-        var whenTheCallsReturn = run.Current[loadTask.Path];
+        var whenTheCallsReturn = run.Run.Current[loadTask.Path];
         run.PumpLoop().ShouldBe(1);
-        var onceApplied = run.Current[loadTask.Path];
+        var onceApplied = run.Run.Current[loadTask.Path];
         run.Pump();
         var eventsAfter = reporter.Events.Count;
         load.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         whenTheCallsReturn.Message.ShouldBeNull();
         whenTheCallsReturn.Detail.ShouldBeEmpty();
@@ -149,7 +150,7 @@ public class TaskReportTests
         var load = new PausedBody();
         var builder = new GraphBuilder();
         var loadTask = builder.Task("load", load.Body);
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None });
         run.Pump();
         var context = await load.Started;
 
@@ -157,7 +158,7 @@ public class TaskReportTests
         context.Fail("2 bad entities", "entity 3: missing owner");
         context.AddDetail("entity 17: bad date");
         load.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         var failed = result.Snapshot[loadTask.Path];
         failed.Status.ShouldBe(NodeStatus.Failed);
@@ -173,18 +174,18 @@ public class TaskReportTests
         var builder = new GraphBuilder();
         var shard = builder.Group("shard-1");
         var loadTask = shard.Task("load", load.Body);
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None });
         run.Pump();
         var context = await load.Started;
-        var beforeTheProgress = run.Current;
+        var beforeTheProgress = run.Run.Current;
 
         context.SetStatusText("loading entities");
         context.SetCount(17, 40);
         var turns = run.PumpLoop();
-        var afterTheProgress = run.Current;
-        var readAgain = run.Current;
+        var afterTheProgress = run.Run.Current;
+        var readAgain = run.Run.Current;
         load.Release();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         turns.ShouldBe(0);
         afterTheProgress[loadTask.Path].StatusText.ShouldBe("loading entities");
@@ -203,7 +204,7 @@ public class TaskReportTests
         var loadTask = builder.Task("load", load.Body);
         var verifyTask = builder.Task("verify", verify.Body);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
         var loadContext = await load.Started;
         var verifyContext = await verify.Started;
@@ -215,7 +216,7 @@ public class TaskReportTests
         verify.Release();
         run.Pump();
         load.Release();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         var lines = reporter.Lines.ToList();
         reporter.Snapshots[lines.IndexOf("warning verify: entity 9 has no region")][loadTask.Path].Count.ShouldBe(17);
@@ -224,7 +225,7 @@ public class TaskReportTests
     }
 
     [Test]
-    public async Task Progress_is_frozen_when_its_task_settles_and_a_report_on_a_task_that_is_not_running_changes_nothing()
+    public void Progress_is_frozen_when_its_task_settles_and_a_report_on_a_task_that_is_not_running_changes_nothing()
     {
         var verify = new PausedBody();
         TaskContext? loadContext = null;
@@ -238,9 +239,9 @@ public class TaskReportTests
         });
         builder.Task("verify", verify.Body).After(loadTask);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
-        var settled = run.Current[loadTask.Path];
+        var settled = run.Run.Current[loadTask.Path];
 
         loadContext!.SetStatusText("still loading");
         loadContext.SetCount(1, 2);
@@ -250,9 +251,9 @@ public class TaskReportTests
         loadContext.Fail("a late failure");
         loadContext.BeginWaiting("a late wait").Dispose();
         var turns = run.Pump();
-        var afterTheLateReports = run.Current[loadTask.Path];
+        var afterTheLateReports = run.Run.Current[loadTask.Path];
         verify.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         settled.Status.ShouldBe(NodeStatus.Succeeded);
         settled.StatusText.ShouldBe("loading entities");
@@ -273,7 +274,7 @@ public class TaskReportTests
         var tenant = shard.Group("tenant-a");
         var loadTask = tenant.Task("load", load.Body);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
         var context = await load.Started;
 
@@ -283,11 +284,11 @@ public class TaskReportTests
             context.AddDetail($"entity {entity}: missing owner");
         }
 
-        var beforeTheLoop = run.Current;
+        var beforeTheLoop = run.Run.Current;
         run.Pump();
-        var onceApplied = run.Current;
+        var onceApplied = run.Run.Current;
         load.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         foreach (var snapshot in reporter.Snapshots.Append(beforeTheLoop).Append(onceApplied))
         {
@@ -325,7 +326,7 @@ public class TaskReportTests
         var shard = builder.Group("shard-1");
         var jobTask = shard.Task("job", job.Body);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter] });
         run.Pump();
         var context = await job.Started;
 
@@ -333,12 +334,12 @@ public class TaskReportTests
         clock.Advance(TimeSpan.FromSeconds(2));
         context.SetCount(40, 100);
         run.Pump();
-        var waiting = run.Current;
+        var waiting = run.Run.Current;
         scope.Dispose();
         clock.Advance(TimeSpan.FromSeconds(98));
         run.Pump();
         job.Release();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         waiting[jobTask.Path].Status.ShouldBe(NodeStatus.Running);
         waiting[jobTask.Path].WaitingSince.ShouldBe(runStart.AddSeconds(2));
@@ -361,21 +362,21 @@ public class TaskReportTests
         var load = new PausedBody();
         var builder = new GraphBuilder();
         var loadTask = builder.Task("load", load.Body);
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, GracePeriod = TimeSpan.Zero });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, GracePeriod = TimeSpan.Zero });
         run.Pump();
         var context = await load.Started;
 
         context.SetCount(17, 40);
-        run.Stop();
+        run.Run.Stop();
         run.Pump();
-        var letGo = run.Current[loadTask.Path];
+        var letGo = run.Run.Current[loadTask.Path];
         context.SetCount(18, 40);
         context.AddWarning("a late warning");
         context.SetMessage("a late message");
         run.Pump();
-        var afterTheLateReports = run.Current[loadTask.Path];
+        var afterTheLateReports = run.Run.Current[loadTask.Path];
         load.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         letGo.Status.ShouldBe(NodeStatus.Cancelled);
         letGo.Count.ShouldBe(17);
@@ -394,24 +395,24 @@ public class TaskReportTests
         tenant.Task("poll-a", firstPoll.Body);
         shard.Task("poll-b", secondPoll.Body);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
         var first = await firstPoll.Started;
         var second = await secondPoll.Started;
 
         var firstWait = first.BeginWaiting("job 17");
-        var whenTheCallReturns = run.Current;
+        var whenTheCallReturns = run.Run.Current;
         run.Pump();
-        var oneWaiting = run.Current;
+        var oneWaiting = run.Run.Current;
         using var secondWait = second.BeginWaiting("job 18");
         run.Pump();
-        var bothWaiting = run.Current;
+        var bothWaiting = run.Run.Current;
         firstWait.Dispose();
         run.Pump();
-        var oneWaitingAgain = run.Current;
+        var oneWaitingAgain = run.Run.Current;
         secondPoll.Release();
         firstPoll.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         whenTheCallReturns[tenant.Path].Counts.Waiting.ShouldBe(0);
         (oneWaiting[tenant.Path].Counts.Waiting, oneWaiting[shard.Path].Counts.Waiting, oneWaiting.Counts.Waiting).ShouldBe((1, 1, 1));
@@ -432,17 +433,17 @@ public class TaskReportTests
         var builder = new GraphBuilder();
         var shard = builder.Group("shard-1");
         shard.Task("noisy", noisy.Body);
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None });
         run.Pump();
         var context = await noisy.Started;
-        var beforeTheWarnings = run.Current;
+        var beforeTheWarnings = run.Run.Current;
 
         context.AddWarning("entity 1 has no region");
         context.AddWarning("entity 2 has no region");
         run.Pump();
-        var afterTwoWarnings = run.Current;
+        var afterTwoWarnings = run.Run.Current;
         noisy.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         afterTwoWarnings[shard.Path].WarningCount.ShouldBe(2);
         afterTwoWarnings[shard.Path].Counts.ShouldBeSameAs(beforeTheWarnings[shard.Path].Counts);

@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -25,15 +26,15 @@ public class FailedJournalWriteTests
         var later = builder.Task("later", _ => Task.CompletedTask).After(slowTask);
         var reporter = new RecordingReporter();
         var journal = JournalWriteFailure.SettleOf("fails").In(QuickJournal.New(temporary.Path));
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = journal, Reporters = [reporter] });
-        var runStart = run.Scripted.TimeProvider.GetUtcNow();
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = journal, Reporters = [reporter] });
+        var runStart = run.TimeProvider.GetUtcNow();
         run.Pump();
 
         fails.Release();
         run.Pump();
         reporter.Lines[^1].ShouldBe("stop requested");
-        run.Scripted.Advance(TimeSpan.FromSeconds(30));
-        var result = await run.Finish();
+        run.Advance(TimeSpan.FromSeconds(30));
+        var result = run.Finish(TimeSpan.Zero);
 
         result.JournalError.ShouldBeOfType<IOException>();
         reporter.Lines.Skip(5).ShouldBe(
@@ -68,19 +69,19 @@ public class FailedJournalWriteTests
         using var stop = new CancellationTokenSource();
         var reporter = new RecordingReporter();
         var journal = JournalWriteFailure.SettleOf("fails").In(QuickJournal.New(temporary.Path));
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = journal, Reporters = [reporter] }, stop.Token);
-        var runStart = run.Scripted.TimeProvider.GetUtcNow();
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = journal, Reporters = [reporter] }, stop.Token);
+        var runStart = run.TimeProvider.GetUtcNow();
         run.Pump();
 
         fails.Release();
         run.Pump();
         reporter.Lines[^1].ShouldBe("stop requested");
-        run.Drain();
+        run.Run.Drain();
         await stop.CancelAsync();
         run.Pump();
-        var beforeTheEnd = run.Current;
-        run.Scripted.Advance(TimeSpan.FromSeconds(30));
-        var result = await run.Finish();
+        var beforeTheEnd = run.Run.Current;
+        run.Advance(TimeSpan.FromSeconds(30));
+        var result = run.Finish(TimeSpan.Zero);
 
         beforeTheEnd[NodePath.Parse("slow")].Status.ShouldBe(NodeStatus.Running);
         reporter.Lines.ShouldNotContain("drain requested");
@@ -113,13 +114,13 @@ public class FailedJournalWriteTests
         var later = builder.Task("later", _ => Task.CompletedTask).After(slowTask);
         var reporter = new RecordingReporter();
         var journal = JournalWriteFailure.CheckpointSaveOf("saves").In(QuickJournal.New(temporary.Path));
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = journal, Reporters = [reporter] });
-        var runStart = run.Scripted.TimeProvider.GetUtcNow();
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = journal, Reporters = [reporter] });
+        var runStart = run.TimeProvider.GetUtcNow();
 
         run.Pump();
         reporter.Lines[^1].ShouldBe("saves: running -> failed");
-        run.Scripted.Advance(TimeSpan.FromSeconds(30));
-        var result = await run.Finish();
+        run.Advance(TimeSpan.FromSeconds(30));
+        var result = run.Finish(TimeSpan.Zero);
 
         var thrown = thrownToTheTask.ShouldBeOfType<JournalWriteException>();
         thrown.InnerException.ShouldBeOfType<IOException>();
@@ -198,7 +199,7 @@ public class FailedJournalWriteTests
         var reporter = new RecordingReporter();
         var journal = JournalWriteFailure.SettleOf("load").In(Journal.New(temporary.Path));
 
-        var result = await ScriptedDriver.Start(builder.Build(), Options(journal, reporter)).Finish();
+        var result = ScriptedRun.Start(builder.Build(), Options(journal, reporter)).Finish(TimeSpan.Zero);
 
         reporter.Lines.ShouldBe(
         [
@@ -229,7 +230,7 @@ public class FailedJournalWriteTests
         var journal = JournalWriteFailure.StartOf("output/publish").In(Journal.New(temporary.Path));
         var options = Options(journal, reporter) with { Limits = new Dictionary<string, int> { ["database"] = 1 } };
 
-        var result = await ScriptedDriver.Start(builder.Build(), options).Finish();
+        var result = ScriptedRun.Start(builder.Build(), options).Finish(TimeSpan.Zero);
 
         reporter.Lines.ShouldBe(
         [
@@ -253,7 +254,7 @@ public class FailedJournalWriteTests
     }
 
     [Test]
-    public async Task The_run_s_start_entry_failing_publishes_the_run_s_start_and_the_ready_events_and_starts_nothing()
+    public void The_run_s_start_entry_failing_publishes_the_run_s_start_and_the_ready_events_and_starts_nothing()
     {
         using var temporary = new TemporaryDirectory();
         var builder = new GraphBuilder();
@@ -263,7 +264,7 @@ public class FailedJournalWriteTests
         var reporter = new RecordingReporter();
         var journal = JournalWriteFailure.RunStart().In(Journal.New(temporary.Path));
 
-        var result = await ScriptedDriver.Start(builder.Build(), Options(journal, reporter)).Finish();
+        var result = ScriptedRun.Start(builder.Build(), Options(journal, reporter)).Finish(TimeSpan.Zero);
 
         reporter.Lines.ShouldBe(
         [
@@ -283,7 +284,7 @@ public class FailedJournalWriteTests
     public async Task A_checkpoint_save_whose_write_fails_throws_to_the_task_and_is_answered_before_the_stop_is_applied()
     {
         using var temporary = new TemporaryDirectory();
-        ScriptedDriver? run = null;
+        ScriptedRun? run = null;
         bool? stoppedWhenAnswered = null;
         Exception? thrownToTheTask = null;
         string? readBack = null;
@@ -292,7 +293,7 @@ public class FailedJournalWriteTests
         {
             var save = context.SaveCheckpointAsync("job-17", CancellationToken.None);
             _ = save.ContinueWith(
-                _ => stoppedWhenAnswered = run!.Current.Stop is not null,
+                _ => stoppedWhenAnswered = run!.Run.Current.Stop is not null,
                 CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
@@ -310,8 +311,8 @@ public class FailedJournalWriteTests
         var reporter = new RecordingReporter();
         var journal = JournalWriteFailure.CheckpointSaveOf("saves").In(Journal.New(temporary.Path));
 
-        run = ScriptedDriver.Start(builder.Build(), Options(journal, reporter, TimeSpan.FromSeconds(30)));
-        var result = await run.Finish();
+        run = ScriptedRun.Start(builder.Build(), Options(journal, reporter, TimeSpan.FromSeconds(30)));
+        var result = run.Finish(TimeSpan.Zero);
 
         stoppedWhenAnswered.ShouldBe(false);
         var thrown = thrownToTheTask.ShouldBeOfType<JournalWriteException>();
@@ -346,7 +347,7 @@ public class FailedJournalWriteTests
         builder.Task("saver", saver.Body);
         var reporter = new RecordingReporter();
         var journal = JournalWriteFailure.SettleOf("fails").In(Journal.New(temporary.Path));
-        var run = ScriptedDriver.Start(builder.Build(), Options(journal, reporter, TimeSpan.FromSeconds(30)));
+        var run = ScriptedRun.Start(builder.Build(), Options(journal, reporter, TimeSpan.FromSeconds(30)));
         run.Pump();
         var context = await saver.Started;
         fails.Release();
@@ -356,7 +357,7 @@ public class FailedJournalWriteTests
         run.Pump();
         var refused = await Should.ThrowAsync<JournalWriteException>(save);
         saver.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         refused.InnerException.ShouldBe(result.JournalError);
         result.JournalError.ShouldBeOfType<IOException>();
@@ -375,7 +376,7 @@ public class FailedJournalWriteTests
         var reporter = new RecordingReporter();
         var journal = JournalWriteFailure.EndOfRun().In(Journal.New(temporary.Path));
 
-        var result = await ScriptedDriver.Start(builder.Build(), Options(journal, reporter)).Finish();
+        var result = ScriptedRun.Start(builder.Build(), Options(journal, reporter)).Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         result.JournalError.ShouldBeOfType<IOException>();
@@ -397,13 +398,13 @@ public class FailedJournalWriteTests
         builder.Task("load", load.Body);
         var reporter = new RecordingReporter();
         var journal = JournalWriteFailure.SettleOf("load").In(Journal.New(temporary.Path));
-        var run = ScriptedDriver.Start(builder.Build(), Options(journal, reporter, TimeSpan.FromSeconds(30)));
+        var run = ScriptedRun.Start(builder.Build(), Options(journal, reporter, TimeSpan.FromSeconds(30)));
         run.Pump();
-        run.Stop();
+        run.Run.Stop();
         run.Pump();
 
         load.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         reporter.Lines.ShouldBe(
         [
@@ -422,7 +423,7 @@ public class FailedJournalWriteTests
     }
 
     [Test]
-    public async Task An_unrecorded_run_s_result_carries_the_reporter_errors()
+    public void An_unrecorded_run_s_result_carries_the_reporter_errors()
     {
         using var temporary = new TemporaryDirectory();
         var builder = new GraphBuilder();
@@ -433,7 +434,7 @@ public class FailedJournalWriteTests
         var journal = JournalWriteFailure.SettleOf("load").In(Journal.New(temporary.Path));
         var options = Options(journal, reporter) with { Reporters = [reporter, failing] };
 
-        var result = await ScriptedDriver.Start(builder.Build(), options).Finish();
+        var result = ScriptedRun.Start(builder.Build(), options).Finish(TimeSpan.Zero);
 
         ShouldHaveEndedUnrecorded(result, reporter);
         var error = result.ReporterErrors.ShouldHaveSingleItem();

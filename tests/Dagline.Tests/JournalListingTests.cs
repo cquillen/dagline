@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -89,13 +90,13 @@ public class JournalListingTests
         builder.Task("hang", hang.Body);
         var graph = builder.Build();
         var gracePeriod = TimeSpan.FromSeconds(30);
-        var run = ScriptedDriver.Start(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path), GracePeriod = gracePeriod });
+        var run = ScriptedRun.Start(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path), GracePeriod = gracePeriod });
         run.Pump();
 
-        run.Stop();
+        run.Run.Stop();
         run.Pump();
-        run.Scripted.Advance(gracePeriod);
-        var first = await run.Finish();
+        run.Advance(gracePeriod);
+        var first = run.Finish(TimeSpan.Zero);
         hang.Release();
         var summary = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
         var next = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });

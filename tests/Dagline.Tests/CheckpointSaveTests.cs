@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -18,7 +19,7 @@ public class CheckpointSaveTests
         using var temporary = new TemporaryDirectory();
         var flushes = new JournalFlushes();
         var saver = new Saver("job-17");
-        var run = ScriptedDriver.Start(saver.Graph, new RunOptions { Journal = flushes.In(Journal.New(temporary.Path)) });
+        var run = ScriptedRun.Start(saver.Graph, new RunOptions { Journal = flushes.In(Journal.New(temporary.Path)) });
         run.PumpLoop();
         run.PumpBodies();
         saver.Posted.IsCompleted.ShouldBeTrue();
@@ -35,7 +36,7 @@ public class CheckpointSaveTests
         save.IsCompletedSuccessfully.ShouldBeTrue();
         flushes.Count.ShouldBe(flushesBefore + 1);
         JournalEntries.Read(journal).ShouldContain("checkpoint saved export");
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
         result.Outcome.ShouldBe(RunOutcome.Complete);
         saver.ReadBack.ShouldBe("job-17");
     }
@@ -46,7 +47,7 @@ public class CheckpointSaveTests
         using var temporary = new TemporaryDirectory();
         var flushes = new JournalFlushes();
         var export = new PausedBody();
-        var run = ScriptedDriver.Start(OneTask(export), new RunOptions { Journal = flushes.In(QuickJournal.New(temporary.Path)) });
+        var run = ScriptedRun.Start(OneTask(export), new RunOptions { Journal = flushes.In(QuickJournal.New(temporary.Path)) });
         run.Pump();
         var context = await export.Started;
         var flushesBefore = flushes.Count;
@@ -60,14 +61,14 @@ public class CheckpointSaveTests
         flushes.Count.ShouldBe(flushesBefore);
         JournalEntries.Read(Directory.GetFiles(temporary.Path, "*.journal").Single()).ShouldContain("checkpoint saved export");
         export.Release();
-        (await run.Finish()).Outcome.ShouldBe(RunOutcome.Complete);
+        run.Finish(TimeSpan.Zero).Outcome.ShouldBe(RunOutcome.Complete);
     }
 
     [Test]
     public async Task A_save_with_no_journal_is_an_input_too_and_the_checkpoint_reads_back_once_the_loop_has_answered_it()
     {
         var export = new PausedBody();
-        var run = ScriptedDriver.Start(OneTask(export), new RunOptions { Journal = Journal.None });
+        var run = ScriptedRun.Start(OneTask(export), new RunOptions { Journal = Journal.None });
         run.Pump();
         var context = await export.Started;
 
@@ -81,7 +82,7 @@ public class CheckpointSaveTests
         save.IsCompletedSuccessfully.ShouldBeTrue();
         context.Checkpoint.ShouldBe("job-17");
         export.Release();
-        (await run.Finish()).Outcome.ShouldBe(RunOutcome.Complete);
+        run.Finish(TimeSpan.Zero).Outcome.ShouldBe(RunOutcome.Complete);
     }
 
     [Test]
@@ -90,21 +91,21 @@ public class CheckpointSaveTests
         using var temporary = new TemporaryDirectory();
         var clock = new FakeTimeProvider(_runStart);
         var export = new PausedBody();
-        var run = ScriptedDriver.Start(OneTask(export), StoppingOptions(Journal.New(temporary.Path), clock));
+        var run = ScriptedRun.Start(OneTask(export), StoppingOptions(Journal.New(temporary.Path), clock));
         run.Pump();
         var context = await export.Started;
-        run.Stop();
+        run.Run.Stop();
         run.Pump();
 
         var save = context.SaveCheckpointAsync("job-17", CancellationToken.None);
         run.Pump();
         var madeBeforeTheGracePeriodRanOut = save.IsCompletedSuccessfully;
         clock.Advance(_gracePeriod);
-        var first = await run.Finish();
+        var first = run.Finish(TimeSpan.Zero);
 
         madeBeforeTheGracePeriodRanOut.ShouldBeTrue();
         first.Snapshot[NodePath.Parse("export")].Status.ShouldBe(NodeStatus.Cancelled);
-        (await HandedBack(temporary, first)).ShouldBe("job-17");
+        HandedBack(temporary, first).ShouldBe("job-17");
     }
 
     [Test]
@@ -113,21 +114,21 @@ public class CheckpointSaveTests
         using var temporary = new TemporaryDirectory();
         var clock = new FakeTimeProvider(_runStart);
         var export = new PausedBody();
-        var run = ScriptedDriver.Start(OneTask(export), StoppingOptions(Journal.New(temporary.Path), clock));
+        var run = ScriptedRun.Start(OneTask(export), StoppingOptions(Journal.New(temporary.Path), clock));
         run.Pump();
         var context = await export.Started;
-        run.Stop();
+        run.Run.Stop();
         run.Pump();
 
         var save = context.SaveCheckpointAsync("job-17", CancellationToken.None);
         clock.Advance(_gracePeriod);
         var inFlightWhenTheGracePeriodRanOut = !save.IsCompleted;
-        var first = await run.Finish();
+        var first = run.Finish(TimeSpan.Zero);
 
         inFlightWhenTheGracePeriodRanOut.ShouldBeTrue();
         save.IsCompletedSuccessfully.ShouldBeTrue();
         first.Snapshot[NodePath.Parse("export")].Status.ShouldBe(NodeStatus.Cancelled);
-        (await HandedBack(temporary, first)).ShouldBe("job-17");
+        HandedBack(temporary, first).ShouldBe("job-17");
     }
 
     [Test]
@@ -136,22 +137,22 @@ public class CheckpointSaveTests
         using var temporary = new TemporaryDirectory();
         var clock = new FakeTimeProvider(_runStart);
         var export = new PausedBody();
-        var run = ScriptedDriver.Start(OneTask(export), StoppingOptions(Journal.New(temporary.Path), clock));
+        var run = ScriptedRun.Start(OneTask(export), StoppingOptions(Journal.New(temporary.Path), clock));
         run.Pump();
         var context = await export.Started;
-        run.Stop();
+        run.Run.Stop();
         run.Pump();
 
         clock.Advance(_gracePeriod);
         var save = context.SaveCheckpointAsync("job-17", CancellationToken.None);
         var clearing = context.ClearCheckpointAsync(CancellationToken.None);
-        var first = await run.Finish();
+        var first = run.Finish(TimeSpan.Zero);
 
         await Should.ThrowAsync<InvalidOperationException>(save);
         await Should.ThrowAsync<InvalidOperationException>(clearing);
         context.Checkpoint.ShouldBe("");
         first.Snapshot[NodePath.Parse("export")].Status.ShouldBe(NodeStatus.Cancelled);
-        (await HandedBack(temporary, first)).ShouldBe("");
+        HandedBack(temporary, first).ShouldBe("");
     }
 
     [Test]
@@ -164,19 +165,19 @@ public class CheckpointSaveTests
             kept = context;
             await context.SaveCheckpointAsync("job-17");
         });
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [new RecordingReporter()] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [new RecordingReporter()] });
         while (run.PumpLoop() + run.PumpBodies() > 0)
         {
         }
 
-        var endedBeforeTheSave = run.Current.Ended is not null;
-        var returnedBeforeTheSave = run.Result.IsCompleted;
+        var endedBeforeTheSave = run.Run.Current.Ended is not null;
+        var returnedBeforeTheSave = run.Run.Result.IsCompleted;
         var whileWaiting = kept!.SaveCheckpointAsync("job-18");
         var answeredBeforeTheLoop = whileWaiting.IsCompleted;
         run.PumpLoop();
         var answeredByTheLoop = whileWaiting.IsFaulted;
-        var returnedOnceAnswered = run.Result.IsCompleted;
-        await run.Finish();
+        var returnedOnceAnswered = run.Run.Result.IsCompleted;
+        run.Finish(TimeSpan.Zero);
         var afterTheReturn = kept.SaveCheckpointAsync("job-19");
         var answeredAtTheCall = afterTheReturn.IsFaulted;
 
@@ -197,7 +198,7 @@ public class CheckpointSaveTests
     {
         var clock = new BreakingClock { FailAtRead = 2 };
         var export = new PausedBody();
-        var run = ScriptedDriver.Start(OneTask(export), new RunOptions { Journal = Journal.None, TimeProvider = clock });
+        var run = ScriptedRun.Start(OneTask(export), new RunOptions { Journal = Journal.None, TimeProvider = clock });
         run.Pump();
         var context = await export.Started;
 
@@ -205,7 +206,7 @@ public class CheckpointSaveTests
         var queued = context.SaveCheckpointAsync("job-18");
         run.Pump();
 
-        (await Should.ThrowAsync<InvalidOperationException>(run.Result)).Message.ShouldBe(BreakingClock.Failure);
+        (await Should.ThrowAsync<InvalidOperationException>(run.Run.Result)).Message.ShouldBe(BreakingClock.Failure);
         (await Should.ThrowAsync<InvalidOperationException>(taken)).Message.ShouldBe(BreakingClock.Failure);
         (await Should.ThrowAsync<InvalidOperationException>(queued)).Message.ShouldContain("the run has ended");
     }
@@ -221,7 +222,7 @@ public class CheckpointSaveTests
         => new() { Journal = journal, TimeProvider = clock, GracePeriod = _gracePeriod };
 
     /// <summary>The checkpoint that a run continuing the first run's journal hands back to the task.</summary>
-    private static async Task<string> HandedBack(TemporaryDirectory temporary, RunResult first)
+    private static string HandedBack(TemporaryDirectory temporary, RunResult first)
     {
         var handedBack = "";
         var builder = new GraphBuilder();
@@ -230,9 +231,9 @@ public class CheckpointSaveTests
             handedBack = context.Checkpoint;
             return Task.CompletedTask;
         });
-        var next = await ScriptedDriver.Start(
+        var next = ScriptedRun.Start(
             builder.Build(),
-            new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id) }).Finish();
+            new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id) }).Finish(TimeSpan.Zero);
         next.Outcome.ShouldBe(RunOutcome.Complete);
         return handedBack;
     }

@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -29,17 +30,17 @@ public class TaskContextTests
     }
 
     [Test]
-    public async Task A_delay_a_task_takes_on_the_clock_of_the_run_ends_when_the_test_advances_that_clock()
+    public void A_delay_a_task_takes_on_the_clock_of_the_run_ends_when_the_test_advances_that_clock()
     {
         var clock = new FakeTimeProvider();
         var builder = new GraphBuilder();
         builder.Task("prepare", context => Task.Delay(TimeSpan.FromMinutes(1), context.TimeProvider));
 
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock });
         run.Pump();
 
         clock.Advance(TimeSpan.FromMinutes(1));
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         var prepare = result.Snapshot.Nodes[0];

@@ -104,14 +104,14 @@ public class DrawingFailureTests
         var stuck = new StuckBefore("run ended: complete", display);
         var runClock = new FakeTimeProvider(DisplayRun.RunStart);
         var reporterWait = TimeSpan.FromSeconds(30);
-        var run = ScriptedDriver.Start(
+        var run = ScriptedRun.Start(
             builder.Build(),
             new RunOptions { Journal = Journal.None, Reporters = [stuck], TimeProvider = runClock, ReporterWait = reporterWait });
         run.Pump();
 
         var restored = console.NextWrite();
         runClock.Advance(reporterWait);
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
         await restored.WaitAsync(TimeSpan.FromSeconds(30));
         var screen = Screen.Read(console.Inner.Output, new Size(80, 24));
 

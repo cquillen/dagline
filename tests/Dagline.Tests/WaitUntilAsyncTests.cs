@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -8,7 +9,7 @@ public class WaitUntilAsyncTests
     private static readonly DateTimeOffset _runStart = new(2026, 11, 11, 4, 12, 0, TimeSpan.Zero);
 
     [Test]
-    public async Task Progress_set_inside_a_check_is_in_the_snapshot()
+    public void Progress_set_inside_a_check_is_in_the_snapshot()
     {
         var fake = new FakeTimeProvider(_runStart);
         var interval = TimeSpan.FromSeconds(30);
@@ -24,11 +25,11 @@ public class WaitUntilAsyncTests
             "job 17 to finish"));
         var reporter = new RecordingReporter();
 
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = fake, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = fake, Reporters = [reporter] });
         run.Pump();
-        var waiting = run.Current[jobTask.Path];
+        var waiting = run.Run.Current[jobTask.Path];
         fake.Advance(interval);
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         waiting.WaitingText.ShouldBe("job 17 to finish");
         waiting.StatusText.ShouldBe("job 17 is 40% done");
@@ -37,15 +38,15 @@ public class WaitUntilAsyncTests
     }
 
     [Test]
-    public async Task A_hand_written_loop_inside_a_waiting_scope_is_marked_exactly_as_the_helper_is()
+    public void A_hand_written_loop_inside_a_waiting_scope_is_marked_exactly_as_the_helper_is()
     {
         var interval = TimeSpan.FromSeconds(30);
 
-        var (helperLines, helperWaits, helperJob) = await CheckTwice(context => context.WaitUntilAsync(
+        var (helperLines, helperWaits, helperJob) = CheckTwice(context => context.WaitUntilAsync(
             interval,
             _ => Task.FromResult(context.TimeProvider.GetUtcNow() > _runStart),
             "job 17 to finish"));
-        var (loopLines, loopWaits, loopJob) = await CheckTwice(async context =>
+        var (loopLines, loopWaits, loopJob) = CheckTwice(async context =>
         {
             using (context.BeginWaiting("job 17 to finish"))
             {
@@ -61,17 +62,17 @@ public class WaitUntilAsyncTests
         loopJob.ShouldBe(helperJob);
         helperWaits.Count.ShouldBe(2);
 
-        async Task<(IReadOnlyList<string> Lines, IReadOnlyList<WaitingChanged> Waits, string Job)> CheckTwice(TaskBody body)
+        (IReadOnlyList<string> Lines, IReadOnlyList<WaitingChanged> Waits, string Job) CheckTwice(TaskBody body)
         {
             var fake = new FakeTimeProvider(_runStart);
             var builder = new GraphBuilder();
             var jobTask = builder.Task("job", body);
             var reporter = new RecordingReporter();
 
-            var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = fake, Reporters = [reporter] });
+            var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = fake, Reporters = [reporter] });
             run.Pump();
             fake.Advance(interval);
-            var result = await run.Finish();
+            var result = run.Finish(TimeSpan.Zero);
 
             var job = result.Snapshot[jobTask.Path];
             return (reporter.Lines, [.. reporter.Events.OfType<WaitingChanged>()], $"{job.Status} {job.WaitingSince} {job.WaitingText} {job.Started:O} {job.Settled:O}");
@@ -191,7 +192,7 @@ public class WaitUntilAsyncTests
     }
 
     [Test]
-    public async Task A_check_that_catches_its_own_error_and_returns_false_keeps_the_wait_going()
+    public void A_check_that_catches_its_own_error_and_returns_false_keeps_the_wait_going()
     {
         var fake = new FakeTimeProvider(_runStart);
         var interval = TimeSpan.FromSeconds(30);
@@ -220,10 +221,10 @@ public class WaitUntilAsyncTests
             "job 17 to finish"));
         var reporter = new RecordingReporter();
 
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = fake, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = fake, Reporters = [reporter] });
         run.Pump();
         fake.Advance(interval);
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         checks.ShouldBe(2);
         result.Snapshot[jobTask.Path].Status.ShouldBe(NodeStatus.Succeeded);
@@ -238,7 +239,7 @@ public class WaitUntilAsyncTests
     }
 
     [Test]
-    public async Task A_stop_during_a_delay_ends_the_helper_at_once_and_the_task_is_cancelled_after_its_wait_ends()
+    public void A_stop_during_a_delay_ends_the_helper_at_once_and_the_task_is_cancelled_after_its_wait_ends()
     {
         var checks = 0;
         var builder = new GraphBuilder();
@@ -251,13 +252,13 @@ public class WaitUntilAsyncTests
             },
             "job 17 to finish"));
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        var runStart = run.Scripted.TimeProvider.GetUtcNow();
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var runStart = run.TimeProvider.GetUtcNow();
         run.Pump();
 
         checks.ShouldBe(1);
-        run.Stop();
-        var result = await run.Finish();
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
 
         checks.ShouldBe(1);
         result.Outcome.ShouldBe(RunOutcome.Stopped);
@@ -277,7 +278,7 @@ public class WaitUntilAsyncTests
     }
 
     [Test]
-    public async Task A_helper_entered_after_a_stop_throws_without_calling_the_check_or_waiting()
+    public void A_helper_entered_after_a_stop_throws_without_calling_the_check_or_waiting()
     {
         var checks = 0;
         var load = new StoppedBody(_ => { });
@@ -295,11 +296,11 @@ public class WaitUntilAsyncTests
                 "job 17 to finish");
         });
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
 
-        run.Stop();
-        var result = await run.Finish();
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
 
         checks.ShouldBe(0);
         result.Snapshot[jobTask.Path].Status.ShouldBe(NodeStatus.Cancelled);
@@ -307,7 +308,7 @@ public class WaitUntilAsyncTests
     }
 
     [Test]
-    public async Task A_helper_let_go_mid_check_stops_waiting_before_it_is_cancelled_and_nothing_it_does_afterwards_shows()
+    public void A_helper_let_go_mid_check_stops_waiting_before_it_is_cancelled_and_nothing_it_does_afterwards_shows()
     {
         var checking = false;
         var checkResult = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -333,12 +334,12 @@ public class WaitUntilAsyncTests
             }
         });
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, GracePeriod = TimeSpan.Zero, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, GracePeriod = TimeSpan.Zero, Reporters = [reporter] });
         run.Pump();
 
         checking.ShouldBeTrue();
-        run.Stop();
-        var result = await run.Finish();
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
         var events = reporter.Events.Count;
         checkResult.SetResult(false);
         run.Pump();
@@ -353,12 +354,12 @@ public class WaitUntilAsyncTests
             "run ended: stopped",
         ]);
         reporter.Events.Count.ShouldBe(events);
-        run.Current[jobTask.Path].ShouldBe(result.Snapshot[jobTask.Path]);
-        run.Current[jobTask.Path].WaitingSince.ShouldBeNull();
+        run.Run.Current[jobTask.Path].ShouldBe(result.Snapshot[jobTask.Path]);
+        run.Run.Current[jobTask.Path].WaitingSince.ShouldBeNull();
     }
 
     [Test]
-    public async Task Checks_are_one_interval_apart_from_the_end_of_one_check_to_the_start_of_the_next()
+    public void Checks_are_one_interval_apart_from_the_end_of_one_check_to_the_start_of_the_next()
     {
         var clock = new FakeTimeProvider(_runStart);
         var interval = TimeSpan.FromSeconds(30);
@@ -378,12 +379,12 @@ public class WaitUntilAsyncTests
         var reporter = new RecordingReporter();
 
         // Scripted: the first check runs, and moves the clock, before the run applies the wait, which it dates by then.
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter] });
         run.Pump();
         clock.Advance(interval);
         run.Pump();
         clock.Advance(interval);
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         starts.ShouldBe([_runStart, _runStart.AddSeconds(34), _runStart.AddSeconds(68)]);
@@ -393,7 +394,7 @@ public class WaitUntilAsyncTests
     }
 
     [Test]
-    public async Task The_task_waits_with_the_helpers_text_from_entry_until_the_helper_ends_and_the_check_gets_the_contexts_token()
+    public void The_task_waits_with_the_helpers_text_from_entry_until_the_helper_ends_and_the_check_gets_the_contexts_token()
     {
         var clock = new FakeTimeProvider(_runStart);
         var interval = TimeSpan.FromSeconds(30);
@@ -415,11 +416,11 @@ public class WaitUntilAsyncTests
         });
         var reporter = new RecordingReporter();
 
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter] });
         run.Pump();
-        var duringTheDelay = run.Current[jobTask.Path];
+        var duringTheDelay = run.Run.Current[jobTask.Path];
         clock.Advance(interval);
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         duringTheDelay.WaitingSince.ShouldBe(_runStart);
         duringTheDelay.WaitingText.ShouldBe("job 17 to finish");

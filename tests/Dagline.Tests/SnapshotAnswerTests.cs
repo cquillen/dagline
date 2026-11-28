@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -56,20 +57,20 @@ public class SnapshotAnswerTests
         }).After(check);
 
         // Scripted, so that every report the bodies make before they pause has been applied when the test reads the run.
-        var run = ScriptedDriver.Start(
+        var run = ScriptedRun.Start(
             builder.Build(),
             new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id), TimeProvider = clock });
         run.Pump();
         clock.Advance(TimeSpan.FromSeconds(5));
         checking.Release();
         run.Pump();
-        var midway = run.Current;
+        var midway = run.Run.Current;
         clock.Advance(TimeSpan.FromSeconds(7));
         noisyWork.Release();
         quietWork.Release();
         firstPoll.Release();
         secondPoll.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         midway.Waiting.Select(task => task.Path).ShouldBe([pollA.Path, pollB.Path]);
         midway.Working.Select(task => task.Path).ShouldBe([noisy.Path, quiet.Path]);
@@ -149,7 +150,7 @@ public class SnapshotAnswerTests
     }
 
     [Test]
-    public async Task The_facts_of_a_stop_the_app_asked_for_say_the_app_asked()
+    public void The_facts_of_a_stop_the_app_asked_for_say_the_app_asked()
     {
         using var stop = new CancellationTokenSource();
         var builder = new GraphBuilder();
@@ -161,7 +162,7 @@ public class SnapshotAnswerTests
         });
         var reporter = new RecordingReporter();
 
-        var result = await ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] }, stop.Token).Finish();
+        var result = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] }, stop.Token).Finish(TimeSpan.Zero);
 
         var requested = reporter.Events.ToList().FindIndex(runEvent => runEvent is StopRequested);
         reporter.Snapshots[requested].Stop!.By.ShouldBe(StopRequester.App);
@@ -169,7 +170,7 @@ public class SnapshotAnswerTests
     }
 
     [Test]
-    public async Task Empty_text_a_task_reports_is_none_and_waiting_text_is_one_line()
+    public void Empty_text_a_task_reports_is_none_and_waiting_text_is_one_line()
     {
         var brokenWait = new PausedBody();
         var blankWait = new PausedBody();
@@ -203,12 +204,12 @@ public class SnapshotAnswerTests
         var reporter = new RecordingReporter();
 
         // Scripted, so that both waits have been applied when the test reads the run.
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
-        var waiting = run.Current;
+        var waiting = run.Run.Current;
         brokenWait.Release();
         blankWait.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Snapshot[quiet.Path].Message.ShouldBeNull();
         result.Snapshot[retracted.Path].Message.ShouldBeNull();

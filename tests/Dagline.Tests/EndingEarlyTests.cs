@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -16,13 +17,13 @@ public class EndingEarlyTests
     {
         var prepare = new PausedBody();
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(Chain(prepare), Options(reporter, TimeSpan.Zero));
+        var run = ScriptedRun.Start(Chain(prepare), Options(reporter, TimeSpan.Zero));
         run.Pump();
 
-        run.Stop();
+        run.Run.Stop();
         run.PumpLoop();
         prepare.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Stopped);
         reporter.Lines.ShouldBe(
@@ -44,17 +45,17 @@ public class EndingEarlyTests
     }
 
     [Test]
-    public async Task A_stop_with_a_zero_grace_period_after_a_body_s_end_applies_the_end_first_and_lets_go_of_the_dependent_it_started()
+    public void A_stop_with_a_zero_grace_period_after_a_body_s_end_applies_the_end_first_and_lets_go_of_the_dependent_it_started()
     {
         var prepare = new PausedBody();
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(Chain(prepare), Options(reporter, TimeSpan.Zero));
+        var run = ScriptedRun.Start(Chain(prepare), Options(reporter, TimeSpan.Zero));
         run.Pump();
 
         prepare.Release();
         run.PumpBodies();
-        run.Stop();
-        var result = await run.Finish();
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Stopped);
         reporter.Lines.ShouldBe(
@@ -77,13 +78,13 @@ public class EndingEarlyTests
     {
         var prepare = new PausedBody();
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(Chain(prepare), Options(reporter, TimeSpan.Zero));
+        var run = ScriptedRun.Start(Chain(prepare), Options(reporter, TimeSpan.Zero));
         run.Pump();
 
-        run.Drain();
+        run.Run.Drain();
         run.PumpLoop();
         prepare.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Stopped);
         reporter.Lines.ShouldBe(
@@ -102,17 +103,17 @@ public class EndingEarlyTests
     }
 
     [Test]
-    public async Task A_drain_after_a_body_s_end_lets_the_dependent_it_started_finish_and_a_run_in_which_all_succeed_is_complete()
+    public void A_drain_after_a_body_s_end_lets_the_dependent_it_started_finish_and_a_run_in_which_all_succeed_is_complete()
     {
         var prepare = new PausedBody();
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(Chain(prepare), Options(reporter, TimeSpan.Zero));
+        var run = ScriptedRun.Start(Chain(prepare), Options(reporter, TimeSpan.Zero));
         run.Pump();
 
         prepare.Release();
         run.PumpBodies();
-        run.Drain();
-        var result = await run.Finish();
+        run.Run.Drain();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         reporter.Lines.ShouldBe(
@@ -135,20 +136,20 @@ public class EndingEarlyTests
         var prepare = new PausedBody();
         var reporter = new RecordingReporter();
         using var stop = new CancellationTokenSource();
-        var run = ScriptedDriver.Start(Chain(prepare), Options(reporter, Timeout.InfiniteTimeSpan), stop.Token);
+        var run = ScriptedRun.Start(Chain(prepare), Options(reporter, Timeout.InfiniteTimeSpan), stop.Token);
         run.Pump();
 
-        run.Drain();
-        run.Drain();
-        run.Stop();
+        run.Run.Drain();
+        run.Run.Drain();
+        run.Run.Stop();
         await stop.CancelAsync();
-        run.Drain();
-        run.Stop();
+        run.Run.Drain();
+        run.Run.Stop();
         run.PumpLoop();
         prepare.Release();
-        var result = await run.Finish();
-        run.Drain();
-        run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
+        run.Run.Drain();
+        run.Run.Stop();
         run.Pump();
 
         result.Outcome.ShouldBe(RunOutcome.Stopped);
@@ -165,7 +166,7 @@ public class EndingEarlyTests
         ]);
         result.Snapshot.Drain.ShouldNotBeNull();
         result.Snapshot.Stop!.By.ShouldBe(StopRequester.App);
-        run.Current.ShouldBeSameAs(result.Snapshot);
+        run.Run.Current.ShouldBeSameAs(result.Snapshot);
     }
 
     [Test]
@@ -175,19 +176,19 @@ public class EndingEarlyTests
         var prepare = new PausedBody();
         var reporter = new RecordingReporter();
         using var stop = new CancellationTokenSource();
-        var run = ScriptedDriver.Start(Chain(prepare), Options(reporter, TimeSpan.FromSeconds(30)) with { TimeProvider = clock }, stop.Token);
+        var run = ScriptedRun.Start(Chain(prepare), Options(reporter, TimeSpan.FromSeconds(30)) with { TimeProvider = clock }, stop.Token);
         run.Pump();
 
         await stop.CancelAsync();
         run.Pump();
         clock.Advance(TimeSpan.FromSeconds(29));
-        run.Stop();
-        run.Drain();
+        run.Run.Stop();
+        run.Run.Drain();
         await stop.CancelAsync();
         run.Pump();
-        var beforeTheEnd = run.Current;
+        var beforeTheEnd = run.Run.Current;
         clock.Advance(TimeSpan.FromSeconds(1));
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         beforeTheEnd[NodePath.Parse("prepare")].Status.ShouldBe(NodeStatus.Running);
         result.Outcome.ShouldBe(RunOutcome.Stopped);
@@ -209,21 +210,21 @@ public class EndingEarlyTests
     }
 
     [Test]
-    public async Task An_unlimited_grace_period_waits_for_the_running_task_however_long_it_takes()
+    public void An_unlimited_grace_period_waits_for_the_running_task_however_long_it_takes()
     {
         var clock = new FakeTimeProvider(_runStart);
         var prepare = new PausedBody();
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(Chain(prepare), Options(reporter, Timeout.InfiniteTimeSpan) with { TimeProvider = clock });
+        var run = ScriptedRun.Start(Chain(prepare), Options(reporter, Timeout.InfiniteTimeSpan) with { TimeProvider = clock });
         run.Pump();
 
-        run.Stop();
+        run.Run.Stop();
         run.Pump();
         clock.Advance(TimeSpan.FromDays(100));
         run.Pump();
-        var beforeTheEnd = run.Current;
+        var beforeTheEnd = run.Run.Current;
         prepare.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         beforeTheEnd[NodePath.Parse("prepare")].Status.ShouldBe(NodeStatus.Running);
         result.Outcome.ShouldBe(RunOutcome.Stopped);
@@ -255,13 +256,13 @@ public class EndingEarlyTests
             return Task.CompletedTask;
         });
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), Options(reporter, TimeSpan.Zero));
+        var run = ScriptedRun.Start(builder.Build(), Options(reporter, TimeSpan.Zero));
 
-        run.Stop();
+        run.Run.Stop();
         run.PumpLoop();
         run.PumpReporters();
         run.PumpLoop();
-        var result = await run.Result;
+        var result = await run.Run.Result;
         run.PumpBodies().ShouldBe(1);
         run.Pump();
 
@@ -277,25 +278,25 @@ public class EndingEarlyTests
             "prepare: running -> cancelled",
             "run ended: stopped",
         ]);
-        run.Current.ShouldBeSameAs(result.Snapshot);
+        run.Run.Current.ShouldBeSameAs(result.Snapshot);
     }
 
     [Test]
     public async Task The_tasks_token_is_signalled_before_the_run_s_result_is_available()
     {
         var prepare = new PausedBody();
-        var run = ScriptedDriver.Start(Chain(prepare), Options(new RecordingReporter(), TimeSpan.Zero));
+        var run = ScriptedRun.Start(Chain(prepare), Options(new RecordingReporter(), TimeSpan.Zero));
         run.Pump();
         var token = (await prepare.Started).CancellationToken;
         bool? signalledAtTheResult = null;
-        _ = run.Result.ContinueWith(
+        _ = run.Run.Result.ContinueWith(
             _ => signalledAtTheResult = token.IsCancellationRequested,
             CancellationToken.None,
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
 
-        run.Stop();
-        await run.Finish();
+        run.Run.Stop();
+        run.Finish(TimeSpan.Zero);
 
         signalledAtTheResult.ShouldBe(true);
     }

@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -31,16 +32,16 @@ public class GracePeriodTests
         var stuckTask = builder.Task("stuck", stuck.Body);
         var tidy = builder.Task("tidy", _ => Task.CompletedTask).After(slowTask);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        var runStart = run.Scripted.TimeProvider.GetUtcNow();
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var runStart = run.TimeProvider.GetUtcNow();
         run.Pump();
 
-        run.Scripted.Advance(TimeSpan.FromSeconds(5));
-        run.Stop();
+        run.Advance(TimeSpan.FromSeconds(5));
+        run.Run.Stop();
         run.Pump();
         reporter.Lines[^1].ShouldBe("honour: running -> cancelled");
-        run.Scripted.Advance(TimeSpan.FromSeconds(30));
-        var result = await run.Finish();
+        run.Advance(TimeSpan.FromSeconds(30));
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Stopped);
         reporter.Lines.Skip(7).ShouldBe(
@@ -65,18 +66,18 @@ public class GracePeriodTests
     }
 
     [Test]
-    public async Task The_wait_ends_when_the_last_running_task_ends_before_the_grace_period_is_over()
+    public void The_wait_ends_when_the_last_running_task_ends_before_the_grace_period_is_over()
     {
         var load = new StoppedBody();
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        var runStart = run.Scripted.TimeProvider.GetUtcNow();
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var runStart = run.TimeProvider.GetUtcNow();
         run.Pump();
 
-        run.Stop();
-        var result = await run.Finish();
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Stopped);
         reporter.Events.OfType<GraceEnded>().ShouldBeEmpty();
@@ -175,7 +176,7 @@ public class GracePeriodTests
     }
 
     [Test]
-    public async Task A_task_left_behind_keeps_its_warnings_detail_and_frozen_progress_and_its_message_is_replaced()
+    public void A_task_left_behind_keeps_its_warnings_detail_and_frozen_progress_and_its_message_is_replaced()
     {
         var load = new PausedBody();
         var builder = new GraphBuilder();
@@ -188,11 +189,11 @@ public class GracePeriodTests
             context.AddDetail("stopped at entity 41");
             await load.Body(context);
         });
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, GracePeriod = TimeSpan.Zero });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, GracePeriod = TimeSpan.Zero });
         run.Pump();
 
-        run.Stop();
-        var result = await run.Finish();
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
 
         var leftBehind = result.Snapshot[loadTask.Path];
         leftBehind.Status.ShouldBe(NodeStatus.Cancelled);
@@ -206,7 +207,7 @@ public class GracePeriodTests
     }
 
     [Test]
-    public async Task A_task_left_behind_after_it_reported_a_failure_is_cancelled_and_blocks_nothing()
+    public void A_task_left_behind_after_it_reported_a_failure_is_cancelled_and_blocks_nothing()
     {
         var load = new PausedBody();
         var builder = new GraphBuilder();
@@ -216,11 +217,11 @@ public class GracePeriodTests
             await load.Body(context);
         });
         var publishTask = builder.Task("publish", _ => Task.CompletedTask).Requires(loadTask);
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, GracePeriod = TimeSpan.Zero });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, GracePeriod = TimeSpan.Zero });
         run.Pump();
 
-        run.Stop();
-        var result = await run.Finish();
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
 
         var leftBehind = result.Snapshot[loadTask.Path];
         leftBehind.Status.ShouldBe(NodeStatus.Cancelled);
@@ -232,7 +233,7 @@ public class GracePeriodTests
     }
 
     [Test]
-    public async Task A_task_left_behind_with_a_waiting_scope_open_stops_waiting_immediately_before_it_is_cancelled()
+    public void A_task_left_behind_with_a_waiting_scope_open_stops_waiting_immediately_before_it_is_cancelled()
     {
         var poll = new PausedBody();
         var builder = new GraphBuilder();
@@ -244,11 +245,11 @@ public class GracePeriodTests
             }
         });
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, GracePeriod = TimeSpan.Zero, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, GracePeriod = TimeSpan.Zero, Reporters = [reporter] });
         run.Pump();
 
-        run.Stop();
-        await run.Finish();
+        run.Run.Stop();
+        run.Finish(TimeSpan.Zero);
 
         reporter.Lines.Skip(4).ShouldBe(
         [
@@ -268,12 +269,12 @@ public class GracePeriodTests
         var prepare = builder.Task("prepare", _ => Task.CompletedTask);
         var loadTask = builder.Task("load", load.Body).Requires(prepare);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, GracePeriod = TimeSpan.Zero, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, GracePeriod = TimeSpan.Zero, Reporters = [reporter] });
         run.Pump();
         var context = await load.Started;
 
-        run.Stop();
-        var result = await run.Finish();
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
         var events = reporter.Events.Count;
         context.SetStatusText("still going");
         context.SetCount(99, 100);
@@ -285,10 +286,10 @@ public class GracePeriodTests
         run.Pump();
 
         reporter.Events.Count.ShouldBe(events);
-        run.Current[loadTask.Path].ShouldBe(result.Snapshot[loadTask.Path]);
+        run.Run.Current[loadTask.Path].ShouldBe(result.Snapshot[loadTask.Path]);
         context.StatusOf(prepare).ShouldBe(NodeStatus.Succeeded);
         context.Path.ShouldBe(loadTask.Path);
-        context.TimeProvider.ShouldBeSameAs(run.Scripted.TimeProvider);
+        context.TimeProvider.ShouldBeSameAs(run.TimeProvider);
         context.CancellationToken.IsCancellationRequested.ShouldBeTrue();
     }
 
@@ -357,11 +358,11 @@ public class GracePeriodTests
                 }
             });
             var reporter = new RecordingReporter();
-            var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, GracePeriod = TimeSpan.Zero, Reporters = [reporter] });
+            var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, GracePeriod = TimeSpan.Zero, Reporters = [reporter] });
             run.Pump();
 
-            run.Stop();
-            var result = await run.Finish();
+            run.Run.Stop();
+            var result = run.Finish(TimeSpan.Zero);
             var events = reporter.Events.Count;
             if (throws)
             {
@@ -377,8 +378,8 @@ public class GracePeriodTests
 
             ended.ShouldBeTrue();
             reporter.Events.Count.ShouldBe(events);
-            run.Current[loadTask.Path].ShouldBe(result.Snapshot[loadTask.Path]);
-            run.Current[loadTask.Path].Status.ShouldBe(NodeStatus.Cancelled);
+            run.Run.Current[loadTask.Path].ShouldBe(result.Snapshot[loadTask.Path]);
+            run.Run.Current[loadTask.Path].Status.ShouldBe(NodeStatus.Cancelled);
         }
 
         void Record(object? sender, UnobservedTaskExceptionEventArgs args)

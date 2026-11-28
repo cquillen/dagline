@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
@@ -20,18 +21,18 @@ public class DrainTests
         var then = builder.Task("then", _ => Task.CompletedTask).Requires(succeedsTask);
         var tidy = builder.Task("tidy", _ => Task.CompletedTask).After(failsTask);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, MaxRunningTasks = 2, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, MaxRunningTasks = 2, Reporters = [reporter] });
         run.Pump();
         var succeedsContext = await succeeds.Started;
         var failsContext = await fails.Started;
 
-        run.Drain();
-        run.Drain();
+        run.Run.Drain();
+        run.Run.Drain();
         run.Pump();
         succeeds.Release();
         run.Pump();
         fails.Throw(new InvalidOperationException("the store went away"));
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Stopped);
         reporter.Lines.ShouldBe(
@@ -60,36 +61,36 @@ public class DrainTests
     }
 
     [Test]
-    public async Task A_drain_in_which_every_running_task_succeeds_and_nothing_is_left_is_complete()
+    public void A_drain_in_which_every_running_task_succeeds_and_nothing_is_left_is_complete()
     {
         var load = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None });
         run.Pump();
 
-        run.Drain();
+        run.Run.Drain();
         run.PumpLoop();
         load.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         result.Snapshot.Drain.ShouldNotBeNull();
     }
 
     [Test]
-    public async Task A_cancellation_exception_from_a_task_during_a_drain_is_a_failure()
+    public void A_cancellation_exception_from_a_task_during_a_drain_is_a_failure()
     {
         var load = new PausedBody();
         var builder = new GraphBuilder();
         var loadTask = builder.Task("load", load.Body);
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None });
         run.Pump();
 
-        run.Drain();
+        run.Run.Drain();
         run.PumpLoop();
         load.Throw(new OperationCanceledException("gave up"));
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Snapshot[loadTask.Path].Status.ShouldBe(NodeStatus.Failed);
     }
@@ -103,15 +104,15 @@ public class DrainTests
         var loadTask = builder.Task("load", load.Body);
         var publish = builder.Task("publish", _ => Task.CompletedTask).Requires(loadTask);
         var graph = builder.Build();
-        var run = ScriptedDriver.Start(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
+        var run = ScriptedRun.Start(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         run.Pump();
 
-        run.Drain();
+        run.Run.Drain();
         run.PumpLoop();
         load.Release();
-        var first = await run.Finish();
+        var first = run.Finish(TimeSpan.Zero);
         var listed = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
-        var next = await ScriptedDriver.Start(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, listed.Id) }).Finish();
+        var next = ScriptedRun.Start(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, listed.Id) }).Finish(TimeSpan.Zero);
 
         first.Outcome.ShouldBe(RunOutcome.Stopped);
         first.Snapshot.NeverReached.Select(task => task.Path).ShouldBe([publish.Path]);
@@ -123,19 +124,19 @@ public class DrainTests
     }
 
     [Test]
-    public async Task The_snapshot_carries_the_drain_from_the_drain_requested_event_on()
+    public void The_snapshot_carries_the_drain_from_the_drain_requested_event_on()
     {
         var load = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
 
-        run.Drain();
+        run.Run.Drain();
         run.PumpLoop();
         load.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         var events = reporter.Events;
         var snapshots = reporter.Snapshots;
@@ -147,20 +148,20 @@ public class DrainTests
     }
 
     [Test]
-    public async Task A_stop_after_a_drain_is_published_after_it_and_signals_the_running_tasks()
+    public void A_stop_after_a_drain_is_published_after_it_and_signals_the_running_tasks()
     {
         var load = new StoppedBody();
         var builder = new GraphBuilder();
         var loadTask = builder.Task("load", load.Body);
         builder.Task("queued", _ => Task.CompletedTask);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, MaxRunningTasks = 1, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, MaxRunningTasks = 1, Reporters = [reporter] });
         run.Pump();
 
-        run.Drain();
+        run.Run.Drain();
         run.Pump();
-        run.Stop();
-        var result = await run.Finish();
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Stopped);
         reporter.Lines.ShouldBe(

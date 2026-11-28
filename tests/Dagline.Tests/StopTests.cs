@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
@@ -20,7 +21,7 @@ public class StopTests
         await stop.CancelAsync();
         var reporter = new RecordingReporter();
 
-        var result = await ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] }, stop.Token).Finish();
+        var result = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] }, stop.Token).Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Stopped);
         reporter.Lines.ShouldBe(
@@ -85,11 +86,11 @@ public class StopTests
         var needs = builder.Task("needs", _ => Task.CompletedTask).Requires(honourTask);
         var tidy = builder.Task("tidy", _ => Task.CompletedTask).After(honourTask);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, MaxRunningTasks = 2, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, MaxRunningTasks = 2, Reporters = [reporter] });
         run.Pump();
 
-        run.Stop();
-        var result = await run.Finish();
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Stopped);
         // Both bodies end in one pump, in the order the token runs its callbacks, so only what follows the stop is asserted, in any order.
@@ -121,18 +122,18 @@ public class StopTests
     }
 
     [Test]
-    public async Task A_body_that_ends_with_any_cancellation_exception_after_a_stop_is_cancelled()
+    public void A_body_that_ends_with_any_cancellation_exception_after_a_stop_is_cancelled()
     {
         var ownToken = new StoppedBody(_ => throw new OperationCanceledException(new CancellationToken(canceled: true)));
         var noToken = new StoppedBody(_ => throw new TaskCanceledException("gave up"));
         var builder = new GraphBuilder();
         var ownTokenTask = builder.Task("own-token", ownToken.Body);
         var noTokenTask = builder.Task("no-token", noToken.Body);
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None });
         run.Pump();
 
-        run.Stop();
-        var result = await run.Finish();
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Stopped);
         result.Snapshot[ownTokenTask.Path].Status.ShouldBe(NodeStatus.Cancelled);
@@ -141,18 +142,18 @@ public class StopTests
     }
 
     [Test]
-    public async Task A_body_that_throws_anything_else_after_a_stop_is_failed_and_blocks_its_dependents()
+    public void A_body_that_throws_anything_else_after_a_stop_is_failed_and_blocks_its_dependents()
     {
         var load = new StoppedBody(_ => throw new InvalidOperationException("the store went away"));
         var builder = new GraphBuilder();
         var loadTask = builder.Task("load", load.Body);
         builder.Task("publish", _ => Task.CompletedTask).Requires(loadTask);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
 
-        run.Stop();
-        var result = await run.Finish();
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Stopped);
         reporter.Lines.ShouldBe(
@@ -171,7 +172,7 @@ public class StopTests
     }
 
     [Test]
-    public async Task A_reported_failure_followed_by_a_cancellation_after_a_stop_is_a_reported_failure()
+    public void A_reported_failure_followed_by_a_cancellation_after_a_stop_is_a_reported_failure()
     {
         var load = new StoppedBody(context =>
         {
@@ -180,11 +181,11 @@ public class StopTests
         });
         var builder = new GraphBuilder();
         var loadTask = builder.Task("load", load.Body);
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None });
         run.Pump();
 
-        run.Stop();
-        var result = await run.Finish();
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
 
         var failed = result.Snapshot[loadTask.Path];
         failed.Status.ShouldBe(NodeStatus.Failed);
@@ -193,7 +194,7 @@ public class StopTests
     }
 
     [Test]
-    public async Task A_cancelled_task_keeps_its_message_detail_warnings_and_frozen_progress()
+    public void A_cancelled_task_keeps_its_message_detail_warnings_and_frozen_progress()
     {
         var load = new StoppedBody(context =>
         {
@@ -206,11 +207,11 @@ public class StopTests
         });
         var builder = new GraphBuilder();
         var loadTask = builder.Task("load", load.Body);
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None });
         run.Pump();
 
-        run.Stop();
-        var result = await run.Finish();
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
 
         var cancelled = result.Snapshot[loadTask.Path];
         cancelled.Status.ShouldBe(NodeStatus.Cancelled);
@@ -224,7 +225,7 @@ public class StopTests
     }
 
     [Test]
-    public async Task A_settled_group_with_a_cancelled_task_is_cancelled_and_one_with_a_task_never_reached_does_not_settle()
+    public void A_settled_group_with_a_cancelled_task_is_cancelled_and_one_with_a_task_never_reached_does_not_settle()
     {
         var load = new StoppedBody();
         var builder = new GraphBuilder();
@@ -234,12 +235,12 @@ public class StopTests
         var publish = builder.Group("publish");
         publish.Task("send", _ => Task.CompletedTask).Requires(loadTask);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
 
         reporter.Lines.ShouldContain("extract/verify: running -> succeeded");
-        run.Stop();
-        var result = await run.Finish();
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
 
         reporter.Lines.ShouldContain("group extract settled: cancelled");
         reporter.Lines.ShouldNotContain(line => line.StartsWith("group publish", StringComparison.Ordinal));
@@ -248,7 +249,7 @@ public class StopTests
     }
 
     [Test]
-    public async Task A_settled_group_is_failed_before_cancelled_and_cancelled_before_blocked()
+    public void A_settled_group_is_failed_before_cancelled_and_cancelled_before_blocked()
     {
         var firstSlow = new StoppedBody();
         var secondSlow = new StoppedBody();
@@ -261,13 +262,13 @@ public class StopTests
         cancelledAndBlocked.Task("load", secondSlow.Body);
         cancelledAndBlocked.Task("publish", _ => Task.CompletedTask).Requires(check);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
 
         reporter.Lines.ShouldContain("shard-2/publish: pending -> blocked");
         reporter.Lines.ShouldContain("shard-1/verify: running -> failed");
-        run.Stop();
-        var result = await run.Finish();
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Snapshot[failedAndCancelled.Path].Status.ShouldBe(NodeStatus.Failed);
         result.Snapshot[cancelledAndBlocked.Path].Status.ShouldBe(NodeStatus.Cancelled);
@@ -277,34 +278,34 @@ public class StopTests
     }
 
     [Test]
-    public async Task A_run_in_which_every_task_succeeds_despite_a_stop_is_complete()
+    public void A_run_in_which_every_task_succeeds_despite_a_stop_is_complete()
     {
         var load = new StoppedBody(_ => { });
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None });
         run.Pump();
 
-        run.Stop();
-        var result = await run.Finish();
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         result.Snapshot.Stop.ShouldNotBeNull();
     }
 
     [Test]
-    public async Task The_snapshot_carries_the_stop_from_the_stop_requested_event_on_and_never_reached_only_once_the_run_has_ended()
+    public void The_snapshot_carries_the_stop_from_the_stop_requested_event_on_and_never_reached_only_once_the_run_has_ended()
     {
         var load = new StoppedBody();
         var builder = new GraphBuilder();
         var loadTask = builder.Task("load", load.Body);
         var publish = builder.Task("publish", _ => Task.CompletedTask).Requires(loadTask);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
 
-        run.Stop();
-        var result = await run.Finish();
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
 
         var events = reporter.Events;
         var snapshots = reporter.Snapshots;
@@ -325,13 +326,13 @@ public class StopTests
         builder.Task("load", load.Body);
         var graph = builder.Build();
         using var stop = new CancellationTokenSource();
-        var first = ScriptedDriver.Start(graph, new RunOptions { Journal = Journal.None }, stop.Token);
+        var first = ScriptedRun.Start(graph, new RunOptions { Journal = Journal.None }, stop.Token);
         first.Pump();
 
         await stop.CancelAsync();
-        (await first.Finish()).Outcome.ShouldBe(RunOutcome.Stopped);
+        first.Finish(TimeSpan.Zero).Outcome.ShouldBe(RunOutcome.Stopped);
         var reporter = new RecordingReporter();
-        var second = await ScriptedDriver.Start(graph, new RunOptions { Journal = Journal.None, Reporters = [reporter] }, stop.Token).Finish();
+        var second = ScriptedRun.Start(graph, new RunOptions { Journal = Journal.None, Reporters = [reporter] }, stop.Token).Finish(TimeSpan.Zero);
 
         second.Outcome.ShouldBe(RunOutcome.Stopped);
         reporter.Lines.ShouldBe(["run started", "load: pending -> ready", "stop requested", "run ended: stopped"]);

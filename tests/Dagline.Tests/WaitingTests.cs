@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -8,7 +9,7 @@ public class WaitingTests
 
 
     [Test]
-    public async Task Opening_a_scope_begins_the_wait_and_closing_it_ends_the_wait_with_the_same_text_and_start_time()
+    public void Opening_a_scope_begins_the_wait_and_closing_it_ends_the_wait_with_the_same_text_and_start_time()
     {
         var clock = new FakeTimeProvider(_runStart);
         var trigger = new PausedBody();
@@ -24,14 +25,14 @@ public class WaitingTests
         });
         var reporter = new RecordingReporter();
 
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter] });
         run.Pump();
         clock.Advance(TimeSpan.FromSeconds(2));
         trigger.Release();
         run.Pump();
         clock.Advance(TimeSpan.FromSeconds(98));
         poll.Release();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         var waitBegan = _runStart.AddSeconds(2);
         var waitEnded = _runStart.AddSeconds(100);
@@ -52,7 +53,7 @@ public class WaitingTests
 
 
     [Test]
-    public async Task The_node_shows_the_start_time_and_text_while_the_scope_is_open_and_neither_once_it_has_closed()
+    public void The_node_shows_the_start_time_and_text_while_the_scope_is_open_and_neither_once_it_has_closed()
     {
         var clock = new FakeTimeProvider(_runStart);
         var poll = new PausedBody();
@@ -69,15 +70,15 @@ public class WaitingTests
         });
         var reporter = new RecordingReporter();
 
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter] });
         run.Pump();
-        var waiting = run.Current[jobTask.Path];
+        var waiting = run.Run.Current[jobTask.Path];
         clock.Advance(TimeSpan.FromSeconds(30));
         poll.Release();
         run.Pump();
-        var working = run.Current[jobTask.Path];
+        var working = run.Run.Current[jobTask.Path];
         tidy.Release();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         waiting.WaitingSince.ShouldBe(_runStart);
         waiting.WaitingText.ShouldBe("job 17 to finish");
@@ -89,7 +90,7 @@ public class WaitingTests
 
 
     [Test]
-    public async Task Overlapping_scopes_make_one_wait_with_the_first_scopes_text_and_time_that_ends_when_the_last_scope_closes()
+    public void Overlapping_scopes_make_one_wait_with_the_first_scopes_text_and_time_that_ends_when_the_last_scope_closes()
     {
         var clock = new FakeTimeProvider(_runStart);
         var firstOpen = new PausedBody();
@@ -109,7 +110,7 @@ public class WaitingTests
         });
         var reporter = new RecordingReporter();
 
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter] });
         run.Pump();
         clock.Advance(TimeSpan.FromSeconds(10));
         firstOpen.Release();
@@ -117,10 +118,10 @@ public class WaitingTests
         clock.Advance(TimeSpan.FromSeconds(10));
         secondOpen.Release();
         run.Pump();
-        var afterTheFirstClosed = run.Current[jobTask.Path];
+        var afterTheFirstClosed = run.Run.Current[jobTask.Path];
         clock.Advance(TimeSpan.FromSeconds(10));
         onlySecondOpen.Release();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         reporter.Lines.ShouldBe(
         [
@@ -140,7 +141,7 @@ public class WaitingTests
 
 
     [Test]
-    public async Task Disposing_a_scope_twice_closes_it_once()
+    public void Disposing_a_scope_twice_closes_it_once()
     {
         var stillOpen = new PausedBody();
         var builder = new GraphBuilder();
@@ -156,11 +157,11 @@ public class WaitingTests
         });
         var reporter = new RecordingReporter();
 
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
-        var waiting = run.Current[jobTask.Path];
+        var waiting = run.Run.Current[jobTask.Path];
         stillOpen.Release();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         waiting.WaitingText.ShouldBe("job 17 to finish");
         reporter.Lines.Count(line => line.StartsWith("waiting", StringComparison.Ordinal)).ShouldBe(1);
@@ -169,7 +170,7 @@ public class WaitingTests
 
 
     [Test]
-    public async Task A_waiting_task_is_running_and_its_group_and_the_run_are_what_they_would_be_without_the_marker()
+    public void A_waiting_task_is_running_and_its_group_and_the_run_are_what_they_would_be_without_the_marker()
     {
         var poll = new PausedBody();
         var builder = new GraphBuilder();
@@ -183,11 +184,11 @@ public class WaitingTests
         });
         var reporter = new RecordingReporter();
 
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
-        var waiting = run.Current;
+        var waiting = run.Run.Current;
         poll.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         waiting[jobTask.Path].WaitingSince.ShouldNotBeNull();
         waiting[jobTask.Path].Status.ShouldBe(NodeStatus.Running);
@@ -201,7 +202,7 @@ public class WaitingTests
 
 
     [Test]
-    public async Task Progress_set_while_waiting_is_in_the_snapshot()
+    public void Progress_set_while_waiting_is_in_the_snapshot()
     {
         var poll = new PausedBody();
         var builder = new GraphBuilder();
@@ -216,11 +217,11 @@ public class WaitingTests
         });
         var reporter = new RecordingReporter();
 
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
-        var waiting = run.Current[jobTask.Path];
+        var waiting = run.Run.Current[jobTask.Path];
         poll.Release();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         waiting.WaitingText.ShouldBe("job 17 to finish");
         waiting.StatusText.ShouldBe("job 17 is 40% done");

@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
@@ -5,7 +6,7 @@ namespace Dagline.Tests;
 public class LimitTests
 {
     [Test]
-    public async Task The_number_of_running_tasks_that_hold_a_limit_never_exceeds_its_size()
+    public void The_number_of_running_tasks_that_hold_a_limit_never_exceeds_its_size()
     {
         const int size = 2;
         var loads = Enumerable.Range(0, 10).Select(_ => new PausedBody()).ToList();
@@ -17,7 +18,7 @@ public class LimitTests
         }
 
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(
+        var run = ScriptedRun.Start(
             builder.Build(),
             new RunOptions
             {
@@ -33,12 +34,12 @@ public class LimitTests
             var holding = Math.Min(size, loads.Count - ended);
             loads.Select(load => load.Started.IsCompleted).ShouldBe(
                 Enumerable.Range(0, loads.Count).Select(index => index < ended + holding));
-            (RunningHoldersOfDatabase(run.Current), run.Current.Limits["database"].InUse).ShouldBe((holding, holding));
+            (RunningHoldersOfDatabase(run.Run.Current), run.Run.Current.Limits["database"].InUse).ShouldBe((holding, holding));
             loads[ended].Release();
             run.Pump();
         }
 
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         reporter.Snapshots.Max(RunningHoldersOfDatabase).ShouldBe(size);
@@ -46,7 +47,7 @@ public class LimitTests
     }
 
     [Test]
-    public async Task A_limit_named_on_a_group_applies_to_every_task_beneath_it_at_any_depth()
+    public void A_limit_named_on_a_group_applies_to_every_task_beneath_it_at_any_depth()
     {
         const int size = 2;
         var bodies = Enumerable.Range(0, 7).Select(_ => new PausedBody()).ToList();
@@ -64,7 +65,7 @@ public class LimitTests
         // The limit covers the tasks added before it was named as well.
         shard.Limit("database");
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(
+        var run = ScriptedRun.Start(
             builder.Build(),
             new RunOptions
             {
@@ -80,12 +81,12 @@ public class LimitTests
             var holding = Math.Min(size, bodies.Count - ended);
             bodies.Select(body => body.Started.IsCompleted).ShouldBe(
                 Enumerable.Range(0, bodies.Count).Select(index => index < ended + holding));
-            run.Current.Limits["database"].InUse.ShouldBe(holding);
+            run.Run.Current.Limits["database"].InUse.ShouldBe(holding);
             bodies[ended].Release();
             run.Pump();
         }
 
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
 
@@ -133,20 +134,20 @@ public class LimitTests
     }
 
     [Test]
-    public async Task A_task_that_needs_two_limits_holds_neither_while_one_of_them_is_full_when_the_first_is_given_back_first()
+    public void A_task_that_needs_two_limits_holds_neither_while_one_of_them_is_full_when_the_first_is_given_back_first()
     {
         var load = new PausedBody();
         var export = new PausedBody();
         var (graph, merge) = TwoLimits(load, export);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(graph, TwoLimitsOptions(reporter));
+        var run = ScriptedRun.Start(graph, TwoLimitsOptions(reporter));
         run.Pump();
 
         load.Release();
         run.Pump();
-        var filesFull = run.Current;
+        var filesFull = run.Run.Current;
         export.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         // Had merge taken its slot of files while it waited for database, export could not have started in the first step.
         result.Outcome.ShouldBe(RunOutcome.Complete);
@@ -169,20 +170,20 @@ public class LimitTests
     }
 
     [Test]
-    public async Task A_task_that_needs_two_limits_holds_neither_while_one_of_them_is_full_when_the_second_is_given_back_first()
+    public void A_task_that_needs_two_limits_holds_neither_while_one_of_them_is_full_when_the_second_is_given_back_first()
     {
         var load = new PausedBody();
         var export = new PausedBody();
         var (graph, merge) = TwoLimits(load, export);
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(graph, TwoLimitsOptions(reporter));
+        var run = ScriptedRun.Start(graph, TwoLimitsOptions(reporter));
         run.Pump();
 
         export.Release();
         run.Pump();
-        var databaseFull = run.Current;
+        var databaseFull = run.Run.Current;
         load.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         // Export has given its slot of files back, and merge, waiting for database, holds none of it.
         result.Outcome.ShouldBe(RunOutcome.Complete);

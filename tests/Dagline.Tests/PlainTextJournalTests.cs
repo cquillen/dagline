@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -155,7 +156,7 @@ public class PlainTextJournalTests
         var againShard = again.Group("shard-1");
         againShard.Task("load", _ => Task.CompletedTask);
         againShard.Task("store", store.Body);
-        var run = ScriptedDriver.Start(
+        var run = ScriptedRun.Start(
             again.Build(),
             new RunOptions
             {
@@ -166,7 +167,7 @@ public class PlainTextJournalTests
         run.Pump();
         clock.Advance(TimeSpan.FromMinutes(1));
         store.Release();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         var id = first.Snapshot.Journal!.Id;
         Lines(writer).ShouldBe(
@@ -273,7 +274,7 @@ public class PlainTextJournalTests
     }
 
     [Test]
-    public async Task A_stop_Dagline_asked_for_and_an_unrecorded_end_each_read_as_a_failed_journal_write_and_the_summary_says_so()
+    public void A_stop_Dagline_asked_for_and_an_unrecorded_end_each_read_as_a_failed_journal_write_and_the_summary_says_so()
     {
         using var temporary = new TemporaryDirectory();
         var clock = new FakeTimeProvider(_firstRunStart);
@@ -285,14 +286,14 @@ public class PlainTextJournalTests
         builder.Task("running", running.Body);
         var journal = JournalWriteFailure.SettleOf("fails").WithMessage("disk full").In(QuickJournal.New(temporary.Path));
         var options = new RunOptions { Journal = journal, TimeProvider = clock, Reporters = [new PlainTextReporter(writer, clock)] };
-        var run = ScriptedDriver.Start(builder.Build(), options);
+        var run = ScriptedRun.Start(builder.Build(), options);
         run.Pump();
 
         clock.Advance(TimeSpan.FromSeconds(5));
         fails.Release();
         run.Pump();
         running.Throw(new OperationCanceledException());
-        var id = (await run.Finish()).Snapshot.Journal!.Id;
+        var id = run.Finish(TimeSpan.Zero).Snapshot.Journal!.Id;
 
         Lines(writer).ShouldBe(
         [
@@ -314,7 +315,7 @@ public class PlainTextJournalTests
     }
 
     [Test]
-    public async Task A_stop_Dagline_asked_for_with_no_grace_period_limit_reads_as_waiting_for_the_running_tasks()
+    public void A_stop_Dagline_asked_for_with_no_grace_period_limit_reads_as_waiting_for_the_running_tasks()
     {
         using var temporary = new TemporaryDirectory();
         var clock = new FakeTimeProvider(_firstRunStart);
@@ -332,14 +333,14 @@ public class PlainTextJournalTests
             TimeProvider = clock,
             Reporters = [new PlainTextReporter(writer, clock)],
         };
-        var run = ScriptedDriver.Start(builder.Build(), options);
+        var run = ScriptedRun.Start(builder.Build(), options);
         run.Pump();
 
         clock.Advance(TimeSpan.FromSeconds(5));
         fails.Release();
         run.Pump();
         running.Release();
-        var id = (await run.Finish()).Snapshot.Journal!.Id;
+        var id = run.Finish(TimeSpan.Zero).Snapshot.Journal!.Id;
 
         Lines(writer).ShouldBe(
         [

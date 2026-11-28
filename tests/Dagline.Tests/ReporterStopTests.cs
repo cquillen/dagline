@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -13,19 +14,19 @@ public class ReporterStopTests
     private static readonly TimeSpan _reporterWait = TimeSpan.FromSeconds(30);
 
     [Test]
-    public async Task With_no_cancellation_the_run_waits_for_a_slow_reporter_and_never_cancels_its_token()
+    public void With_no_cancellation_the_run_waits_for_a_slow_reporter_and_never_cancels_its_token()
     {
         var clock = new FakeTimeProvider(_runStart);
         var slow = new HeldReporter("run started");
         var watching = new RecordingReporter();
         using var stop = new CancellationTokenSource();
-        var run = ScriptedDriver.Start(Chain(), Options(clock, slow, watching), stop.Token);
+        var run = ScriptedRun.Start(Chain(), Options(clock, slow, watching), stop.Token);
 
         run.Pump();
         watching.Lines[^1].ShouldBe("run ended: complete");
-        var returnedWhileHeld = run.Result.IsCompleted;
+        var returnedWhileHeld = run.Run.Result.IsCompleted;
         slow.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         returnedWhileHeld.ShouldBeFalse();
         result.Outcome.ShouldBe(RunOutcome.Complete);
@@ -41,14 +42,14 @@ public class ReporterStopTests
         var stuck = new HeldReporter("prepare: ready -> running");
         var watching = new RecordingReporter();
         using var stop = new CancellationTokenSource();
-        var run = ScriptedDriver.Start(Chain(), Options(clock, stuck, watching), stop.Token);
+        var run = ScriptedRun.Start(Chain(), Options(clock, stuck, watching), stop.Token);
         run.Pump();
 
         await stop.CancelAsync();
         run.Pump();
-        var returnedOnTheCancellation = run.Result.IsCompleted;
+        var returnedOnTheCancellation = run.Run.Result.IsCompleted;
         clock.Advance(_reporterWait);
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         returnedOnTheCancellation.ShouldBeFalse();
         result.Outcome.ShouldBe(RunOutcome.Complete);
@@ -63,7 +64,7 @@ public class ReporterStopTests
     }
 
     [Test]
-    public async Task A_token_cancelled_before_every_task_has_ended_is_a_stop_and_drops_no_reporter()
+    public void A_token_cancelled_before_every_task_has_ended_is_a_stop_and_drops_no_reporter()
     {
         var clock = new FakeTimeProvider(_runStart);
         var load = new StoppedBody();
@@ -72,16 +73,16 @@ public class ReporterStopTests
         var stuck = new HeldReporter("run started");
         var watching = new RecordingReporter();
         using var stop = new CancellationTokenSource();
-        var run = ScriptedDriver.Start(builder.Build(), Options(clock, stuck, watching), stop.Token);
+        var run = ScriptedRun.Start(builder.Build(), Options(clock, stuck, watching), stop.Token);
         run.Pump();
         load.Started.IsCompleted.ShouldBeTrue();
 
         stop.Cancel();
         run.Pump();
         watching.Lines[^1].ShouldBe("run ended: stopped");
-        var returnedWhileHeld = run.Result.IsCompleted;
+        var returnedWhileHeld = run.Run.Result.IsCompleted;
         stuck.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         returnedWhileHeld.ShouldBeFalse();
         result.Outcome.ShouldBe(RunOutcome.Stopped);
@@ -99,16 +100,16 @@ public class ReporterStopTests
         builder.Task("prepare", prepare.Body);
         var slow = new HeldReporter("run ended: complete");
         using var stop = new CancellationTokenSource();
-        var run = ScriptedDriver.Start(builder.Build(), Options(clock, slow), stop.Token);
+        var run = ScriptedRun.Start(builder.Build(), Options(clock, slow), stop.Token);
         run.Pump();
 
         prepare.Release();
         run.PumpBodies();
         await stop.CancelAsync();
         run.Pump();
-        var returnedWhileBusy = run.Result.IsCompleted;
+        var returnedWhileBusy = run.Run.Result.IsCompleted;
         slow.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         returnedWhileBusy.ShouldBeFalse();
         result.Outcome.ShouldBe(RunOutcome.Complete);

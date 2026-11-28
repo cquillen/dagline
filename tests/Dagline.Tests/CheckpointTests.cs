@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
@@ -319,11 +320,11 @@ public class CheckpointTests
             }
         });
         var graph = builder.Build();
-        var run = ScriptedDriver.Start(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
+        var run = ScriptedRun.Start(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         run.Pump();
 
-        run.Stop();
-        var first = await run.Finish();
+        run.Run.Stop();
+        var first = run.Finish(TimeSpan.Zero);
         firstRun = false;
         await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
 
@@ -338,15 +339,15 @@ public class CheckpointTests
         var export = new PausedBody();
         var builder = new GraphBuilder();
         var exportTask = builder.Task("export", export.Body);
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path), GracePeriod = TimeSpan.Zero });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path), GracePeriod = TimeSpan.Zero });
         run.Pump();
 
         var context = await export.Started;
         var saving = context.SaveCheckpointAsync("job-17");
         run.Pump();
         await saving;
-        run.Stop();
-        var first = await run.Finish();
+        run.Run.Stop();
+        var first = run.Finish(TimeSpan.Zero);
         await Should.ThrowAsync<InvalidOperationException>(context.SaveCheckpointAsync("job-18"));
         await Should.ThrowAsync<InvalidOperationException>(context.ClearCheckpointAsync());
         var handedBack = "";

@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
@@ -85,7 +86,7 @@ public class TaskCountsTests
 
 
     [Test]
-    public async Task The_counts_of_the_run_of_nested_groups_and_of_a_task_give_their_sums_and_sub_counts()
+    public void The_counts_of_the_run_of_nested_groups_and_of_a_task_give_their_sums_and_sub_counts()
     {
         var loading = new PausedBody();
         var polling = new PausedBody();
@@ -105,12 +106,12 @@ public class TaskCountsTests
         var publish = builder.Task("publish", _ => Task.CompletedTask).Requires(shard);
         var reporter = new RecordingReporter();
 
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
-        var midway = run.Current;
+        var midway = run.Run.Current;
         loading.Release();
         polling.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         var runCounts = midway.Counts;
         runCounts[NodeStatus.Running].ShouldBe(2);
@@ -186,28 +187,28 @@ public class TaskCountsTests
         shard.Task("poll-b", secondPoll.Body);
         var reporter = new RecordingReporter();
 
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
         var first = await firstPoll.Started;
         run.Pump();
         var second = await secondPoll.Started;
         run.Pump();
-        var bothWorking = run.Current;
+        var bothWorking = run.Run.Current;
         var firstWait = first.BeginWaiting("job 17");
         run.Pump();
-        var oneWaiting = run.Current;
+        var oneWaiting = run.Run.Current;
         var secondWait = second.BeginWaiting("job 18");
         run.Pump();
-        var bothWaiting = run.Current;
+        var bothWaiting = run.Run.Current;
         firstWait.Dispose();
         run.Pump();
-        var oneWaitingAgain = run.Current;
+        var oneWaitingAgain = run.Run.Current;
         secondWait.Dispose();
         run.Pump();
-        var neitherWaiting = run.Current;
+        var neitherWaiting = run.Run.Current;
         firstPoll.Release();
         secondPoll.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         bothWorking.Counts.Waiting.ShouldBe(0);
         bothWorking[shard.Path].IsWorking.ShouldBeTrue();
@@ -257,14 +258,14 @@ public class TaskCountsTests
         tenant.Task("poll", polling.Body);
         var reporter = new RecordingReporter();
 
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
         var context = await polling.Started;
         using var wait = context.BeginWaiting("job 17");
         run.Pump();
-        var waiting = run.Current;
+        var waiting = run.Run.Current;
         polling.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         waiting[shard.Path].IsWaiting.ShouldBeTrue();
         waiting[tenant.Path].Counts.Waiting.ShouldBe(1);
@@ -291,7 +292,7 @@ public class TaskCountsTests
         });
         var reporter = new RecordingReporter();
 
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
         var context = await warning.Started;
         for (var entity = 1; entity <= 100; entity++)
@@ -300,10 +301,10 @@ public class TaskCountsTests
         }
 
         run.Pump();
-        var atTheNumberKept = run.Current;
+        var atTheNumberKept = run.Run.Current;
         context.AddWarning("entity 101 has no region");
         warning.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         // A count beyond the kept shows once the run next builds a snapshot, here the task's settle: TaskReportTests pins when.
         atTheNumberKept[noisy.Path].WarningCount.ShouldBe(100);
@@ -327,7 +328,7 @@ public class TaskCountsTests
         var noisy = tenant.Task("noisy", warning.Body);
         var reporter = new RecordingReporter();
 
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
         var context = await warning.Started;
         for (var entity = 1; entity <= 100; entity++)
@@ -336,11 +337,11 @@ public class TaskCountsTests
         }
 
         run.Pump();
-        var atTheNumberKept = run.Current;
+        var atTheNumberKept = run.Run.Current;
         context.AddWarning("entity 101 has no region");
         context.AddWarning("entity 102 has no region");
         warning.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         // A count beyond the kept shows once the run next builds a snapshot, here the task's settle: TaskReportTests pins when.
         atTheNumberKept[shard.Path].WarningCount.ShouldBe(100);
@@ -362,19 +363,19 @@ public class TaskCountsTests
         var noisy = shard.Task("noisy", warning.Body);
         var reporter = new RecordingReporter();
 
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
         run.Pump();
         var context = await warning.Started;
         run.Pump();
-        var beforeTheWarnings = run.Current;
+        var beforeTheWarnings = run.Run.Current;
         context.AddWarning("entity 1 has no region");
         run.Pump();
-        var afterOneWarning = run.Current;
+        var afterOneWarning = run.Run.Current;
         context.AddWarning("entity 2 has no region");
         run.Pump();
-        var afterTwoWarnings = run.Current;
+        var afterTwoWarnings = run.Run.Current;
         warning.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         afterOneWarning[shard.Path].WarningCount.ShouldBe(1);
         afterTwoWarnings[shard.Path].WarningCount.ShouldBe(2);

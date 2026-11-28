@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
@@ -5,7 +6,7 @@ namespace Dagline.Tests;
 public class MaxRunningTasksTests
 {
     [Test]
-    public async Task The_number_of_task_bodies_running_at_once_never_exceeds_the_max_running_tasks()
+    public void The_number_of_task_bodies_running_at_once_never_exceeds_the_max_running_tasks()
     {
         const int maxRunningTasks = 3;
         var bodies = Enumerable.Range(0, 20).Select(_ => new PausedBody()).ToList();
@@ -16,7 +17,7 @@ public class MaxRunningTasksTests
         }
 
         var reporter = new RecordingReporter();
-        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, MaxRunningTasks = maxRunningTasks, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, MaxRunningTasks = maxRunningTasks, Reporters = [reporter] });
         run.Pump();
 
         // Each body ends in turn, in declaration order, and each end lets exactly the next ready task start.
@@ -25,12 +26,12 @@ public class MaxRunningTasksTests
             var running = Math.Min(maxRunningTasks, bodies.Count - ended);
             bodies.Select(body => body.Started.IsCompleted).ShouldBe(
                 Enumerable.Range(0, bodies.Count).Select(index => index < ended + running));
-            run.Current.RunningTasks.InUse.ShouldBe(running);
+            run.Run.Current.RunningTasks.InUse.ShouldBe(running);
             bodies[ended].Release();
             run.Pump();
         }
 
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         reporter.Snapshots.Max(snapshot => snapshot.Counts[NodeStatus.Running]).ShouldBe(maxRunningTasks);

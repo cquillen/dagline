@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -28,7 +29,7 @@ public class PlainTextReporterTests
         var publish = builder.Task("publish", _ => Task.CompletedTask).Requires(checks);
         builder.Task("notify", _ => Task.CompletedTask).Requires(publish);
         builder.Task("report", report.Body).After(checks);
-        var run = ScriptedDriver.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)));
+        var run = ScriptedRun.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)));
         run.Pump();
 
         var checkA = await a.Started;
@@ -48,7 +49,7 @@ public class PlainTextReporterTests
         clock.Advance(TimeSpan.FromMinutes(1));
         clock.Advance(TimeSpan.FromSeconds(15));
         report.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Incomplete);
         result.ReporterErrors.ShouldBeEmpty();
@@ -84,7 +85,7 @@ public class PlainTextReporterTests
     }
 
     [Test]
-    public async Task A_stopped_run_of_the_stop_reference_graph_prints_the_stop_reference_output_line_for_line()
+    public void A_stopped_run_of_the_stop_reference_graph_prints_the_stop_reference_output_line_for_line()
     {
         var clock = new FakeTimeProvider(_runStart);
         var writer = new StringWriter();
@@ -102,7 +103,7 @@ public class PlainTextReporterTests
         builder.Task("tidy", _ => Task.CompletedTask).Requires(job);
         builder.Task("report", _ => Task.CompletedTask).After(job);
         using var stop = new CancellationTokenSource();
-        var run = ScriptedDriver.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)), stop.Token);
+        var run = ScriptedRun.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)), stop.Token);
         run.Pump();
 
         clock.Advance(TimeSpan.FromSeconds(1));
@@ -116,7 +117,7 @@ public class PlainTextReporterTests
         stop.Cancel();
         run.Pump();
         clock.Advance(TimeSpan.FromSeconds(30));
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Stopped);
         result.ReporterErrors.ShouldBeEmpty();
@@ -144,7 +145,7 @@ public class PlainTextReporterTests
     }
 
     [Test]
-    public async Task A_drain_prints_its_own_line_and_a_stop_after_it_with_an_unlimited_grace_period_prints_no_duration()
+    public void A_drain_prints_its_own_line_and_a_stop_after_it_with_an_unlimited_grace_period_prints_no_duration()
     {
         var clock = new FakeTimeProvider(_runStart);
         var writer = new StringWriter();
@@ -156,11 +157,11 @@ public class PlainTextReporterTests
         builder.Task("queued", _ => Task.CompletedTask);
         using var stop = new CancellationTokenSource();
         var options = Options(clock, new PlainTextReporter(writer, clock)) with { MaxRunningTasks = 2, GracePeriod = Timeout.InfiniteTimeSpan };
-        var run = ScriptedDriver.Start(builder.Build(), options, stop.Token);
+        var run = ScriptedRun.Start(builder.Build(), options, stop.Token);
         run.Pump();
 
         clock.Advance(TimeSpan.FromSeconds(5));
-        run.Drain();
+        run.Run.Drain();
         run.Pump();
         clock.Advance(TimeSpan.FromSeconds(2));
         stop.Cancel();
@@ -168,7 +169,7 @@ public class PlainTextReporterTests
         load.Release();
         run.Pump();
         store.Release();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         Lines(writer).ShouldBe(
         [
@@ -185,7 +186,7 @@ public class PlainTextReporterTests
     }
 
     [Test]
-    public async Task A_count_of_one_reads_one_running_task_and_one_task_still_running()
+    public void A_count_of_one_reads_one_running_task_and_one_task_still_running()
     {
         var clock = new FakeTimeProvider(_runStart);
         var writer = new StringWriter();
@@ -194,11 +195,11 @@ public class PlainTextReporterTests
         builder.Task("load", load.Body);
         using var stop = new CancellationTokenSource();
         var options = Options(clock, new PlainTextReporter(writer, clock)) with { GracePeriod = TimeSpan.Zero };
-        var run = ScriptedDriver.Start(builder.Build(), options, stop.Token);
+        var run = ScriptedRun.Start(builder.Build(), options, stop.Token);
         run.Pump();
 
         stop.Cancel();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         Lines(writer).Take(5).ShouldBe(
         [
@@ -229,7 +230,7 @@ public class PlainTextReporterTests
         });
         builder.Task("load", load.Body);
         using var stop = new CancellationTokenSource();
-        var run = ScriptedDriver.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)), stop.Token);
+        var run = ScriptedRun.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)), stop.Token);
         run.Pump();
 
         var loading = await load.Started;
@@ -242,7 +243,7 @@ public class PlainTextReporterTests
         run.Pump();
         clock.Advance(TimeSpan.FromSeconds(1));
         stop.Cancel();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         Lines(writer).ShouldBe(
         [
@@ -642,7 +643,7 @@ public class PlainTextReporterTests
     }
 
     [Test]
-    public async Task A_line_of_counts_is_printed_after_each_quiet_minute_and_none_once_the_run_has_ended()
+    public void A_line_of_counts_is_printed_after_each_quiet_minute_and_none_once_the_run_has_ended()
     {
         var clock = new FakeTimeProvider(_runStart);
         var writer = new StringWriter();
@@ -650,7 +651,7 @@ public class PlainTextReporterTests
         var builder = new GraphBuilder();
         var prepareTask = builder.Task("prepare", prepare.Body);
         builder.Task("publish", _ => Task.CompletedTask).Requires(prepareTask);
-        var run = ScriptedDriver.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)));
+        var run = ScriptedRun.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)));
         run.Pump();
 
         clock.Advance(TimeSpan.FromSeconds(59));
@@ -659,7 +660,7 @@ public class PlainTextReporterTests
         var afterAMinute = Lines(writer);
         clock.Advance(TimeSpan.FromSeconds(60));
         prepare.Release();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
         clock.Advance(TimeSpan.FromMinutes(5));
 
         afterLessThanAMinute.ShouldBe(
@@ -692,7 +693,7 @@ public class PlainTextReporterTests
         var prepare = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("prepare", prepare.Body);
-        var run = ScriptedDriver.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)));
+        var run = ScriptedRun.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)));
         run.Pump();
 
         var context = await prepare.Started;
@@ -704,7 +705,7 @@ public class PlainTextReporterTests
         clock.Advance(TimeSpan.FromSeconds(20));
         var aMinuteAfterTheWarning = Lines(writer);
         prepare.Release();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         aMinuteAfterTheStart.ShouldBe(
         [
@@ -720,7 +721,7 @@ public class PlainTextReporterTests
     }
 
     [Test]
-    public async Task The_quiet_minute_is_measured_on_the_clock_of_the_reporter_and_not_on_that_of_the_run()
+    public void The_quiet_minute_is_measured_on_the_clock_of_the_reporter_and_not_on_that_of_the_run()
     {
         var clock = new FakeTimeProvider(_runStart);
         var reporterClock = new FakeTimeProvider(new DateTimeOffset(2026, 11, 11, 9, 0, 0, TimeSpan.Zero));
@@ -728,14 +729,14 @@ public class PlainTextReporterTests
         var prepare = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("prepare", prepare.Body);
-        var run = ScriptedDriver.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, reporterClock)));
+        var run = ScriptedRun.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, reporterClock)));
         run.Pump();
 
         clock.Advance(TimeSpan.FromMinutes(5));
         var afterFiveMinutesOfTheRun = Lines(writer);
         reporterClock.Advance(TimeSpan.FromMinutes(1));
         prepare.Release();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         afterFiveMinutesOfTheRun.ShouldBe(
         [
@@ -800,7 +801,7 @@ public class PlainTextReporterTests
     }
 
     [Test]
-    public async Task The_line_for_blocked_tasks_is_printed_before_the_line_of_counts_when_no_event_follows_it_within_the_minute()
+    public void The_line_for_blocked_tasks_is_printed_before_the_line_of_counts_when_no_event_follows_it_within_the_minute()
     {
         var clock = new FakeTimeProvider(_runStart);
         var writer = new StringWriter();
@@ -809,13 +810,13 @@ public class PlainTextReporterTests
         builder.Task("load", load.Body);
         var verify = builder.Task("verify", context => throw context.Fail("entity 3 has a bad date"));
         builder.Task("publish", _ => Task.CompletedTask).Requires(verify);
-        var run = ScriptedDriver.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)));
+        var run = ScriptedRun.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)));
         run.Pump();
 
         clock.Advance(TimeSpan.FromMinutes(1));
         var afterAMinute = Lines(writer);
         load.Release();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         afterAMinute.ShouldBe(
         [
@@ -829,7 +830,7 @@ public class PlainTextReporterTests
     }
 
     [Test]
-    public async Task A_reporter_whose_writer_fails_on_an_event_is_dropped_and_prints_no_line_of_counts_afterwards()
+    public void A_reporter_whose_writer_fails_on_an_event_is_dropped_and_prints_no_line_of_counts_afterwards()
     {
         var clock = new FakeTimeProvider(_runStart);
         var writer = new BreakingWriter(text => text.Contains("started load", StringComparison.Ordinal));
@@ -837,12 +838,12 @@ public class PlainTextReporterTests
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
         var reporter = new PlainTextReporter(writer, clock);
-        var run = ScriptedDriver.Start(builder.Build(), Options(clock, reporter));
+        var run = ScriptedRun.Start(builder.Build(), Options(clock, reporter));
         run.Pump();
 
         clock.Advance(TimeSpan.FromMinutes(5));
         load.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         writer.Attempts.ShouldBe(
         [
@@ -856,7 +857,7 @@ public class PlainTextReporterTests
     }
 
     [Test]
-    public async Task A_reporter_whose_writer_fails_on_the_line_of_counts_prints_no_other_and_is_dropped_at_the_next_event()
+    public void A_reporter_whose_writer_fails_on_the_line_of_counts_prints_no_other_and_is_dropped_at_the_next_event()
     {
         var clock = new FakeTimeProvider(_runStart);
         var writer = new BreakingWriter(text => text.Contains(" tasks: ", StringComparison.Ordinal));
@@ -864,13 +865,13 @@ public class PlainTextReporterTests
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
         var reporter = new PlainTextReporter(writer, clock);
-        var run = ScriptedDriver.Start(builder.Build(), Options(clock, reporter));
+        var run = ScriptedRun.Start(builder.Build(), Options(clock, reporter));
         run.Pump();
 
         clock.Advance(TimeSpan.FromMinutes(1));
         clock.Advance(TimeSpan.FromMinutes(5));
         load.Release();
-        var result = await run.Finish();
+        var result = run.Finish(TimeSpan.Zero);
 
         writer.Attempts.ShouldBe(
         [
@@ -921,7 +922,7 @@ public class PlainTextReporterTests
     }
 
     [Test]
-    public async Task A_wait_with_no_text_prints_the_path_alone()
+    public void A_wait_with_no_text_prints_the_path_alone()
     {
         var clock = new FakeTimeProvider(_runStart);
         var writer = new StringWriter();
@@ -934,14 +935,14 @@ public class PlainTextReporterTests
                 await waitOver.Task;
             }
         });
-        var run = ScriptedDriver.Start(
+        var run = ScriptedRun.Start(
             builder.Build(),
             new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [new PlainTextReporter(writer, clock)] });
         run.Pump();
 
         clock.Advance(TimeSpan.FromSeconds(3));
         waitOver.SetResult();
-        await run.Finish();
+        run.Finish(TimeSpan.Zero);
 
         var written = writer.ToString();
         written[..^writer.NewLine.Length].Split(writer.NewLine).ShouldBe(
