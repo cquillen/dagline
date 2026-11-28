@@ -7,7 +7,7 @@ namespace Dagline.Tests;
 /// A chain of tasks run by the one loop that owns a run (ADR 0015): scripted on the test's own thread, and on the thread pool, each
 /// giving the same events, snapshots and journal for the same graph.
 /// </summary>
-public class LoopRunTests
+public class RunLoopTests
 {
     private static readonly string[] _chainLines =
     [
@@ -66,7 +66,7 @@ public class LoopRunTests
     }
 
     [Test]
-    public async Task The_loop_reads_the_clock_once_for_each_input_it_takes()
+    public async Task The_loop_reads_the_clock_once_for_each_input_it_takes_that_carries_a_time()
     {
         var reporter = new RecordingReporter();
         var clock = new CountingClock();
@@ -84,6 +84,56 @@ public class LoopRunTests
             Seconds(2), Seconds(2), Seconds(2),
             Seconds(3), Seconds(3),
         ]);
+    }
+
+    [Test]
+    public async Task The_message_detail_lines_and_a_reported_failure_leave_the_clock_alone_and_a_warning_and_a_wait_each_read_it_once()
+    {
+        var reported = new TaskCompletionSource();
+        var warned = new TaskCompletionSource();
+        var waiting = new TaskCompletionSource();
+        var waited = new TaskCompletionSource();
+        var ends = new TaskCompletionSource();
+        var builder = new GraphBuilder();
+        builder.Task("load", async context =>
+        {
+            await reported.Task;
+            context.SetMessage("loaded 60 entities");
+            context.AddDetail("entity 3: no owner", "entity 7: no owner");
+            _ = context.Fail("2 bad entities", "entity 3", "entity 7");
+            await warned.Task;
+            context.AddWarning("entity 9 is late");
+            await waiting.Task;
+            using (context.BeginWaiting("the export"))
+            {
+                await waited.Task;
+            }
+
+            await ends.Task;
+        });
+        var clock = new CountingClock();
+        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [new RecordingReporter()], TimeProvider = clock });
+        run.Pump();
+        var readsAtTheStart = clock.Reads;
+
+        reported.SetResult();
+        run.Pump();
+        clock.Reads.ShouldBe(readsAtTheStart);
+
+        warned.SetResult();
+        run.Pump();
+        clock.Reads.ShouldBe(readsAtTheStart + 1);
+
+        waiting.SetResult();
+        run.Pump();
+        clock.Reads.ShouldBe(readsAtTheStart + 2);
+
+        waited.SetResult();
+        run.Pump();
+        clock.Reads.ShouldBe(readsAtTheStart + 3);
+
+        ends.SetResult();
+        (await run.Finish()).Outcome.ShouldBe(RunOutcome.Incomplete);
     }
 
     [Test]
@@ -229,16 +279,25 @@ public class LoopRunTests
     }
 
     [Test]
-    public async Task A_fault_inside_the_loop_faults_the_result_and_closes_the_inbox()
+    public async Task A_fault_inside_the_loop_faults_the_result_and_refuses_at_once_a_checkpoint_save_made_afterwards()
     {
         var clock = new CountingClock { FailAtRead = 2 };
-        var run = ScriptedDriver.Start(Chain(), new RunOptions { Journal = Journal.None, TimeProvider = clock });
+        var export = new PausedBody();
+        var builder = new GraphBuilder();
+        builder.Task("export", export.Body);
+        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock });
+        run.Pump();
+        var context = await export.Started;
 
+        // The stop is the second input the loop takes, and its read of the clock throws.
+        run.Stop();
         run.Pump();
 
         var fault = await Should.ThrowAsync<InvalidOperationException>(run.Result);
         fault.Message.ShouldBe(CountingClock.Failure);
-        run.InboxIsClosed.ShouldBeTrue();
+        var afterTheFault = context.SaveCheckpointAsync("job-17");
+        afterTheFault.IsCompleted.ShouldBeTrue();
+        (await Should.ThrowAsync<InvalidOperationException>(afterTheFault)).Message.ShouldContain("the run has ended");
     }
 
     [Test]

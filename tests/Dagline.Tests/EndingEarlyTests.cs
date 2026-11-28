@@ -7,7 +7,7 @@ namespace Dagline.Tests;
 /// Ending a run early: a drain, a stop, the grace period and letting go (ADR 0014, ADR 0015). Each test is one
 /// scripted run that makes each thing happen in the order it means, so none is repeated.
 /// </summary>
-public class LoopRunEndingEarlyTests
+public class EndingEarlyTests
 {
     private static readonly DateTimeOffset _runStart = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 

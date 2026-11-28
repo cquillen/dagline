@@ -8,8 +8,8 @@ namespace Dagline.TestSupport;
 /// <c>var result = await ScriptedDriver.Start(graph, options).Finish();</c>
 /// </summary>
 /// <remarks>
-/// It is the testing package's <see cref="ScriptedRun"/>, with what only Dagline's own tests may see of the run beside it, and
-/// keeps the shape the scripted tests were written against: <see cref="Finish"/> pumps until nothing is queued and gives the
+/// It is the testing package's <see cref="ScriptedRun"/>, through its public surface alone, in the shape the scripted tests were
+/// written against: <see cref="Finish"/> pumps until nothing is queued and gives the
 /// result as a task. The limits of a scripted run are <see cref="ScriptedRun"/>'s. A run whose options keep the default clock is
 /// on the scripted run's own clock, which only <see cref="Scripted"/> moves.
 /// </remarks>
@@ -38,9 +38,6 @@ public sealed class ScriptedDriver
     /// A test awaits it once it has pumped the run to its end, and the await then waits for nothing.
     /// </summary>
     public Task<RunResult> Result => _run.Result;
-
-    /// <summary>Whether the run's inbox is closed: the run's loop has gone, so nothing posted to it is read.</summary>
-    public bool InboxIsClosed => _run.Inbox.IsClosed;
 
     /// <summary>
     /// Starts a run of <paramref name="graph"/>. Nothing of the run has happened when this returns: its first turn

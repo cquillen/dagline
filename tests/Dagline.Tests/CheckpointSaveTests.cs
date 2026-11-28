@@ -7,7 +7,7 @@ namespace Dagline.Tests;
 /// A task's checkpoint (ADR 0015): a save is an input like any other, answered once its entry is written with
 /// the run's durability. Each test is one scripted run that makes each thing happen in the order it means, so none is repeated.
 /// </summary>
-public class LoopRunCheckpointTests
+public class CheckpointSaveTests
 {
     private static readonly DateTimeOffset _runStart = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan _gracePeriod = TimeSpan.FromSeconds(30);

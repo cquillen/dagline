@@ -4,7 +4,7 @@ namespace Dagline.Tests;
 
 /// <summary>
 /// A drain: the run starts nothing more and tells no task. Each test of a drain is one scripted run that makes each thing happen
-/// in the order it means, so none is repeated. A drain asked for during a stop is in <see cref="LoopRunEndingEarlyTests"/>.
+/// in the order it means, so none is repeated. A drain asked for during a stop is in <see cref="EndingEarlyTests"/>.
 /// </summary>
 public class DrainTests
 {

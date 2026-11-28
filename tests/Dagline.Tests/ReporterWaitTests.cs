@@ -8,7 +8,7 @@ namespace Dagline.Tests;
 /// reporter (ADR 0010, ADR 0015). Each test is one scripted run that makes each thing happen in the order it means, so none is
 /// repeated.
 /// </summary>
-public class LoopRunReporterWaitTests
+public class ReporterWaitTests
 {
     private static readonly DateTimeOffset _runStart = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private static readonly TimeSpan _reporterWait = TimeSpan.FromSeconds(30);

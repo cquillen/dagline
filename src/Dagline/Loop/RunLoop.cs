@@ -11,8 +11,9 @@ namespace Dagline;
 /// <para>
 /// The run's life is the loop's control flow: read, decide, carry out, repeat; then, once the core has ended the run, wait for
 /// the reporters for at most the reporter wait, still reading the inbox, and return. The loop awaits only its inbox: the reporters
-/// being done and the reporter wait running out each reach it as an input. It reads the run's clock once for each timed input it
-/// takes from the inbox (see <see cref="Input.IsTimed"/>), and the result of a write, the next input after a record, is given to
+/// being done and the reporter wait running out each reach it as an input. It reads the run's clock once for each input it
+/// takes from the inbox but the message, detail lines and a reported failure, which carry no time (see <see cref="Input.IsTimed"/>
+/// and the amendment to ADR 0015), and the result of a write, the next input after a record, is given to
 /// the core with no time, ahead of anything in the inbox.
 /// </para>
 /// <para>
