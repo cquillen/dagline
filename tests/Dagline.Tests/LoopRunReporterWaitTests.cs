@@ -272,24 +272,25 @@ public class LoopRunReporterWaitTests
     [Test]
     public async Task A_reporter_that_blocks_its_thread_inside_a_call_does_not_hold_the_result_past_the_reporter_wait()
     {
-        var clock = new FakeTimeProvider(_runStart);
-        var builder = new GraphBuilder();
-        builder.Task("prepare", _ => Task.CompletedTask);
         using var blocking = new BlockingReporter("prepare: ready -> running");
-        var watching = new RecordingReporter();
-        var run = Runner.RunAsync(builder.Build(), Options(clock, blocking, watching));
-        await blocking.Blocked;
-        await watching.Ended;
+        var builder = new GraphBuilder();
 
-        await clock.AdvanceUntilAsync(run, _reporterWait);
-        var result = await run;
+        // The task ends only once the reporter is blocked in its call, so the run ends while it is.
+        builder.Task("prepare", _ => blocking.Blocked);
+
+        // On the real host, whose deliveries run on the thread pool, since a reporter that blocks its thread would block a scripted
+        // run's pump. A reporter wait of zero runs out as the run ends, so nothing waits on the system clock, and it would drop any
+        // other reporter still busy then, so there is none.
+        var result = await Runner.RunAsync(
+            builder.Build(),
+            new RunOptions { Journal = Journal.None, Reporters = [blocking], ReporterWait = TimeSpan.Zero });
         var blockedToken = blocking.Tokens[^1];
         blocking.Release();
         await blocking.Returned;
 
         var error = result.ReporterErrors.ShouldHaveSingleItem();
         error.Reporter.ShouldBeSameAs(blocking);
-        error.Event.ShouldBeSameAs(watching.Events[2]);
+        EventLine.Describe(error.Event.ShouldNotBeNull()).ShouldBe("prepare: ready -> running");
         error.Exception.ShouldBeAssignableTo<OperationCanceledException>();
         blockedToken.IsCancellationRequested.ShouldBeTrue();
     }

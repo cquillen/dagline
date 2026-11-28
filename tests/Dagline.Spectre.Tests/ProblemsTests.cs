@@ -20,13 +20,13 @@ public class ProblemsTests
         await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 40);
         await late.Started;
         await slow.Started;
-        await display.Handled("x: pending -> blocked");
+        display.Handled("x: pending -> blocked");
         display.Clock.Advance(TimeSpan.FromSeconds(30));
         late.Throw(new InvalidOperationException("Sequence contains no elements"));
-        await display.Handled("z: pending -> blocked");
+        display.Handled("z: pending -> blocked");
         var frame = display.NextFrame();
         slow.Release();
-        await display.Run;
+        display.Finish();
 
         frame.ShouldBe(
         [
@@ -59,10 +59,10 @@ public class ProblemsTests
         builder.Task("slow", slow.Body);
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 20);
-        await display.Handled("broken: running -> failed");
+        display.Handled("broken: running -> failed");
         var frame = display.NextFrame();
         slow.Release();
-        await display.Run;
+        display.Finish();
 
         Problems(frame).ShouldBe(
         [
@@ -82,11 +82,11 @@ public class ProblemsTests
         builder.Task("slow", slow.Body);
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 20);
-        await display.Handled("starved: running -> failed");
-        await display.Handled("broken: running -> failed");
+        display.Handled("starved: running -> failed");
+        display.Handled("broken: running -> failed");
         var frame = display.NextFrame();
         slow.Release();
-        await display.Run;
+        display.Finish();
 
         Problems(frame).ShouldBe(
         [
@@ -116,18 +116,18 @@ public class ProblemsTests
         await first.Started;
         await second.Started;
         await keep.Started;
-        await display.Handled("after: pending -> blocked");
+        display.Handled("after: pending -> blocked");
         await stop.CancelAsync();
-        await display.Handled("stop requested");
+        display.Handled("stop requested");
         display.Clock.Advance(TimeSpan.FromSeconds(1));
         first.Throw(new OperationCanceledException());
-        await display.Handled("first: running -> cancelled");
+        display.Handled("first: running -> cancelled");
         display.Clock.Advance(TimeSpan.FromSeconds(1));
         second.Throw(new OperationCanceledException());
-        await display.Handled("second: running -> cancelled");
+        display.Handled("second: running -> cancelled");
         var frame = display.NextFrame();
         keep.Release();
-        await display.Run;
+        display.Finish();
 
         Problems(frame).ShouldBe(
         [
@@ -152,17 +152,17 @@ public class ProblemsTests
         var contextA = await a.Started;
         var contextB = await b.Started;
         contextA.AddWarning("one");
-        await display.Handled("warning a: one");
+        display.Handled("warning a: one");
         contextB.AddWarning("two");
-        await display.Handled("warning b: two");
+        display.Handled("warning b: two");
         contextA.AddWarning("three");
-        await display.Handled("warning a: three");
+        display.Handled("warning a: three");
         contextB.AddWarning("four");
-        await display.Handled("warning b: four");
+        display.Handled("warning b: four");
         var frame = display.NextFrame();
         a.Release();
         b.Release();
-        await display.Run;
+        display.Finish();
 
         frame.ShouldBe(
         [
@@ -199,10 +199,10 @@ public class ProblemsTests
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24);
         await a.Started;
-        await display.Handled("warning a: w100");
+        display.Handled("warning a: w100");
         var frame = display.NextFrame();
         a.Release();
-        await display.Run;
+        display.Finish();
 
         Problems(frame).ShouldBe(
         [
@@ -222,10 +222,10 @@ public class ProblemsTests
         builder.Task("b", _ => Task.CompletedTask);
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24);
-        await display.Handled("b: running -> succeeded");
+        display.Handled("b: running -> succeeded");
         var frame = display.NextFrame();
         a.Release();
-        await display.Run;
+        display.Finish();
 
         frame.ShouldNotContain(line => line.StartsWith("── Problems", StringComparison.Ordinal));
     }

@@ -25,13 +25,13 @@ public class GroupsTests
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 20);
         await a.Started;
-        await display.Handled("load: running -> succeeded");
-        await display.Handled("validate/shard-1/b: running -> succeeded");
-        await display.Handled("validate/shard-2/c: running -> succeeded");
-        await display.Handled("validate/shard-2/d: running -> failed");
+        display.Handled("load: running -> succeeded");
+        display.Handled("validate/shard-1/b: running -> succeeded");
+        display.Handled("validate/shard-2/c: running -> succeeded");
+        display.Handled("validate/shard-2/d: running -> failed");
         var frame = display.NextFrame();
         a.Release();
-        await display.Run;
+        display.Finish();
 
         frame.ShouldBe(
         [
@@ -85,21 +85,21 @@ public class GroupsTests
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 15);
         await x.Started;
-        await display.Handled("waiting process/shard-1/e: job");
-        await display.Handled("waiting process/shard-2/f: job");
-        await display.Handled("prepare/p1: running -> succeeded");
-        await display.Handled("prepare/p2: running -> succeeded");
-        await display.Handled("validate/shard-2/y: running -> failed");
+        display.Handled("waiting process/shard-1/e: job");
+        display.Handled("waiting process/shard-2/f: job");
+        display.Handled("prepare/p1: running -> succeeded");
+        display.Handled("prepare/p2: running -> succeeded");
+        display.Handled("validate/shard-2/y: running -> failed");
         for (var shard = 3; shard <= 8; shard++)
         {
-            await display.Handled($"validate/shard-{shard}/z: running -> succeeded");
+            display.Handled($"validate/shard-{shard}/z: running -> succeeded");
         }
 
         var frame = display.NextFrame();
         x.Release();
         e.Release();
         f.Release();
-        await display.Run;
+        display.Finish();
 
         frame.Skip(3).Take(5).ShouldBe(
         [
@@ -127,7 +127,7 @@ public class GroupsTests
         var frame = display.NextFrame();
         var overflowed = display.Screen.Overflowed;
         first.Release();
-        await display.Run;
+        display.Finish();
 
         overflowed.ShouldBeFalse();
         frame.Count.ShouldBe(15);
@@ -158,13 +158,13 @@ public class GroupsTests
         await gate.Started;
         for (var i = 1; i <= 30; i++)
         {
-            await display.Handled($"big/done-{i}: running -> succeeded");
+            display.Handled($"big/done-{i}: running -> succeeded");
         }
 
         var frame = display.NextFrame();
         var overflowed = display.Screen.Overflowed;
         gate.Release();
-        await display.Run;
+        display.Finish();
 
         overflowed.ShouldBeFalse();
 
@@ -195,11 +195,11 @@ public class GroupsTests
 
         await using var display = await DisplayRun.StartAsync(second.Build(), 60, 20, options);
         await b.Started;
-        await display.Handled("g/c: running -> succeeded");
+        display.Handled("g/c: running -> succeeded");
         var frame = display.NextFrame();
         var screen = display.Screen;
         b.Release();
-        await display.Run;
+        display.Finish();
 
         frame[4].ShouldBe("● g ✓●✓ 2/3");
         screen.StyleAt(4, 4).ShouldBe("38;5;22");
@@ -216,10 +216,10 @@ public class GroupsTests
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 20);
         await a.Started;
-        await display.Handled("b: running -> succeeded");
+        display.Handled("b: running -> succeeded");
         var frame = display.NextFrame();
         a.Release();
-        await display.Run;
+        display.Finish();
 
         frame.Skip(3).Take(3).ShouldBe(
         [
@@ -233,7 +233,7 @@ public class GroupsTests
     public async Task A_graph_with_no_nodes_draws_the_header_alone()
     {
         await using var display = await DisplayRun.StartAsync(new GraphBuilder().Build(), 60, 20);
-        var result = await display.Run;
+        var result = display.Finish();
 
         result.ReporterErrors.ShouldBeEmpty();
         display.Screen.Frames.ShouldBeGreaterThanOrEqualTo(1);

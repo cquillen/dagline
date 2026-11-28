@@ -18,7 +18,7 @@ public class SmallTerminalTests
         var frame = display.NextFrame();
         var screen = display.Screen;
         work.Release();
-        await display.Run;
+        display.Finish();
 
         frame.Count.ShouldBe(3);
         frame[0].ShouldStartWith("Dagline");
@@ -42,7 +42,7 @@ public class SmallTerminalTests
         var frame = display.NextFrame();
         var screen = display.Screen;
         work.Release();
-        await display.Run;
+        display.Finish();
 
         frame[0].ShouldBe(first);
         screen.Overflowed.ShouldBeFalse();
@@ -59,7 +59,7 @@ public class SmallTerminalTests
         await work.Started;
         var frame = display.NextFrame();
         work.Release();
-        await display.Run;
+        display.Finish();
 
         frame.ShouldBe(
         [

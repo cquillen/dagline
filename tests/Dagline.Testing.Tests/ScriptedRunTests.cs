@@ -27,6 +27,26 @@ public class ScriptedRunTests
     }
 
     [Test]
+    public void A_body_that_cancels_the_runs_token_with_Cancel_stops_the_run_within_one_pump()
+    {
+        using var stop = new CancellationTokenSource();
+        var builder = new GraphBuilder();
+        var task = builder.Task("task", async context =>
+        {
+            stop.Cancel();
+            await Task.Delay(Timeout.InfiniteTimeSpan, context.TimeProvider, context.CancellationToken);
+        });
+
+        var scripted = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None }, stop.Token);
+        scripted.Pump();
+
+        scripted.Run.Result.IsCompleted.ShouldBeTrue();
+        var result = scripted.Finish(TimeSpan.Zero);
+        result.Outcome.ShouldBe(RunOutcome.Stopped);
+        result.Snapshot[task.Path].Status.ShouldBe(NodeStatus.Cancelled);
+    }
+
+    [Test]
     public void A_body_that_ends_before_the_stop_succeeds_and_one_that_ends_after_it_is_cancelled()
     {
         var firstEnds = new TaskCompletionSource();

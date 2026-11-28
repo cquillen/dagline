@@ -18,16 +18,16 @@ public class StopBannerTests
         await using var display = await DisplayRun.StartAsync(builder.Build(), 100, 24, stop: stop.Token);
         await a.Started;
         await b.Started;
-        await display.Handled("c: running -> succeeded");
+        display.Handled("c: running -> succeeded");
         var before = display.NextFrame();
         await stop.CancelAsync();
-        await display.Handled("stop requested");
+        display.Handled("stop requested");
         var stopped = display.NextFrame();
         display.Clock.Advance(TimeSpan.FromSeconds(4) - (DisplayRun.RedrawInterval * 2));
         var later = display.NextFrame();
         a.Release();
         b.Release();
-        await display.Run;
+        display.Finish();
 
         before.ShouldNotContain(line => line.Contains("STOPPING", StringComparison.Ordinal));
         stopped.ShouldBe(
@@ -61,19 +61,19 @@ public class StopBannerTests
         await using var display = await DisplayRun.StartAsync(builder.Build(), 100, 24, stop: stop.Token);
         await a.Started;
         await b.Started;
-        await display.Handled("c: running -> succeeded");
+        display.Handled("c: running -> succeeded");
         var before = display.NextFrame();
         display.Drain();
-        await display.Handled("drain requested");
+        display.Handled("drain requested");
         var draining = display.NextFrame();
         a.Release();
-        await display.Handled("a: running -> succeeded");
+        display.Handled("a: running -> succeeded");
         var oneLeft = display.NextFrame();
         await stop.CancelAsync();
-        await display.Handled("stop requested");
+        display.Handled("stop requested");
         var stopping = display.NextFrame();
         b.Release();
-        await display.Run;
+        display.Finish();
 
         before.ShouldNotContain(line => line.Contains("DRAINING", StringComparison.Ordinal));
         draining[3].ShouldBe(" DRAINING  letting 2 running tasks finish · Ctrl+C again to stop");
@@ -94,11 +94,11 @@ public class StopBannerTests
         await using var display = await DisplayRun.StartAsync(builder.Build(), 100, 24, options, stop: stop.Token);
         await a.Started;
         await stop.CancelAsync();
-        await display.Handled("stop requested");
+        display.Handled("stop requested");
         display.Clock.Advance(TimeSpan.FromMinutes(1));
         var frame = display.NextFrame();
         a.Release();
-        await display.Run;
+        display.Finish();
 
         frame[3].ShouldBe(" STOPPING  waiting for 1 running task to end");
     }
@@ -113,11 +113,11 @@ public class StopBannerTests
         await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 15);
         await a.Started;
         display.Drain();
-        await display.Handled("drain requested");
+        display.Handled("drain requested");
         var frame = display.NextFrame();
         var overflowed = display.Screen.Overflowed;
         a.Release();
-        await display.Run;
+        display.Finish();
 
         overflowed.ShouldBeFalse();
         frame[3].ShouldBe(" DRAINING  letting 1 running task fi… · Ctrl+C again to stop");

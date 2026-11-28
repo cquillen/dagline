@@ -21,11 +21,11 @@ public class HeaderTests
         var options = new RunOptions { Journal = Journal.None, MaxRunningTasks = 2 };
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24, options);
-        await display.Handled("waiting b: job 7");
+        display.Handled("waiting b: job 7");
         var frame = display.NextFrame();
         a.Release();
         b.Release();
-        await display.Run;
+        display.Finish();
 
         frame.Take(3).ShouldBe(
         [
@@ -50,10 +50,10 @@ public class HeaderTests
         builder.Task("c", c.Body);
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24);
-        await display.Handled("b: pending -> blocked");
+        display.Handled("b: pending -> blocked");
         var frame = display.NextFrame();
         c.Release();
-        await display.Run;
+        display.Finish();
 
         frame.Take(3).ShouldBe(
         [
@@ -77,10 +77,10 @@ public class HeaderTests
         };
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24, options);
-        await display.Handled("b: running -> succeeded");
+        display.Handled("b: running -> succeeded");
         var frame = display.NextFrame();
         a.Release();
-        await display.Run;
+        display.Finish();
 
         frame[2].ShouldBe("✓ 1  ● 1                                           cap 1/16 · 1 of 2 limits full");
     }
@@ -98,7 +98,7 @@ public class HeaderTests
         await a.Started;
         var frame = display.NextFrame();
         a.Release();
-        var result = await display.Run;
+        var result = display.Finish();
 
         var left = $"Dagline  all shards  journal {result.Snapshot.Journal!.Id} · run 1";
         frame[0].ShouldBe(left + new string(' ', 80 - left.Length - 14) + "0%  elapsed 0s");
@@ -123,7 +123,7 @@ public class HeaderTests
         await b.Started;
         var frame = display.NextFrame();
         b.Release();
-        await display.Run;
+        display.Finish();
 
         var left = $"Dagline  journal {id} · run 2";
         frame.Take(3).ShouldBe(
@@ -148,7 +148,7 @@ public class HeaderTests
         display.Clock.Advance(TimeSpan.FromMinutes(20));
         var minutes = display.NextFrame()[0];
         a.Release();
-        await display.Run;
+        display.Finish();
 
         seconds.ShouldEndWith("  0%  elapsed 45s");
         minutes.ShouldEndWith("  0%  elapsed 20m 45s");

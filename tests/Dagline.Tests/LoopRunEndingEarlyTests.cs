@@ -305,18 +305,17 @@ public class LoopRunEndingEarlyTests
     {
         var prepare = new PausedBody();
         var reporter = new RecordingReporter();
-        var watched = new WatchedReporter(reporter);
         using var stop = new CancellationTokenSource();
 
         var running = Runner.Start(
             Chain(prepare),
-            new RunOptions { Journal = Journal.None, Reporters = [watched], GracePeriod = Timeout.InfiniteTimeSpan },
+            new RunOptions { Journal = Journal.None, Reporters = [reporter], GracePeriod = Timeout.InfiniteTimeSpan },
             stop.Token);
         var context = await prepare.Started;
+
+        // Both are posted to the run from this thread, so the run hears the drain before the stop.
         running.Drain();
-        await watched.Handled("drain requested");
         await stop.CancelAsync();
-        await watched.Handled("stop requested");
         prepare.Release();
         var result = await running.Result;
 

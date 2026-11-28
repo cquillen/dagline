@@ -6,8 +6,7 @@ namespace Dagline.TestSupport;
 /// </summary>
 /// <remarks>
 /// Every entry reaches the file at the same moments as with the default, so what the test reads back, lists or continues is the
-/// same, but no flush to the disk is made. A test that repeats runs on a journal makes hundreds of them otherwise, and on a slow
-/// disk is bound by the disk (see <see cref="DiskHeavy"/>).
+/// same, but no flush to the disk is made, so the test is not bound by a slow disk and needs no <see cref="DiskHeavy"/> mark.
 /// </remarks>
 public static class QuickJournal
 {
