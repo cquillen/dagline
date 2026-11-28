@@ -97,7 +97,7 @@ internal sealed class UnmetDependencies
             }
         }
 
-        blocked.Sort(first, blocked.Count - first, ByPosition.Instance);
+        blocked.Sort(first, blocked.Count - first, BuiltTask.ByPosition);
     }
 
     /// <summary>Marks a task that cannot succeed, and each group that holds it, and queues each not reached before.</summary>
@@ -117,13 +117,5 @@ internal sealed class UnmetDependencies
             _cannotSucceed[position] = true;
             _unvisited.Enqueue(position);
         }
-    }
-
-    /// <summary>Declaration order.</summary>
-    private sealed class ByPosition : IComparer<BuiltTask>
-    {
-        public static ByPosition Instance { get; } = new();
-
-        public int Compare(BuiltTask? x, BuiltTask? y) => x!.Position.CompareTo(y!.Position);
     }
 }

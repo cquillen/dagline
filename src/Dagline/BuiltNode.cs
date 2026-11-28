@@ -46,6 +46,10 @@ internal sealed record BuiltTask(
     ImmutableArray<int> HeldLimits)
     : BuiltNode(Position, Path, Title, Dependencies, Limits)
 {
+    /// <summary>Orders tasks in declaration order, by their position. One instance serves every sort.</summary>
+    public static IComparer<BuiltTask> ByPosition { get; }
+        = Comparer<BuiltTask>.Create(static (one, other) => one.Position.CompareTo(other.Position));
+
     /// <summary>Whether this task depends on the node at a position, by either kind of dependency.</summary>
     public bool IsUpstream(int position) => Upstreams.Any(upstream => upstream.Position == position);
 }

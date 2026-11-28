@@ -649,7 +649,7 @@ internal sealed class StepCore
     /// </summary>
     private void MakeReady()
     {
-        _becomingReady.Sort(static (one, other) => one.Position.CompareTo(other.Position));
+        _becomingReady.Sort(BuiltTask.ByPosition);
         foreach (var task in _becomingReady)
         {
             if (InstanceOf(task).Status is not NodeStatus.Pending)
