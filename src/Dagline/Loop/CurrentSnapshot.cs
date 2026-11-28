@@ -22,6 +22,8 @@ namespace Dagline;
 /// <param name="samples">The tasks' samples, which their contexts write.</param>
 internal sealed class CurrentSnapshot(TaskSamples samples) : ISnapshotSource
 {
+    // One reference, not a snapshot field and a positions field: a read of two fields could pair one snapshot with the
+    // positions published with the next.
     private volatile Publication? _publication;
     private volatile Laid? _lastRead;
 
