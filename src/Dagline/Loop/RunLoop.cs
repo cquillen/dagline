@@ -156,7 +156,7 @@ internal sealed class RunLoop
                 if (input.Kind is InputKind.ReporterWaitOver)
                 {
                     // Dropping the busy reporters finishes them, so the reporters being done is the input that follows.
-                    _delivery.DropTheBusy(cause: null);
+                    _delivery.DropTheBusy(input.Failure);
                     continue;
                 }
 
@@ -321,21 +321,30 @@ internal sealed class RunLoop
     /// Starts the grace period's timer on the run's clock; its running out is an input. A clock that refuses the timer ends the grace
     /// period at once, as the input that follows, so the stop is still published before the grace end.
     /// </summary>
-    private void StartGracePeriod()
+    private void StartGracePeriod() => _gracePeriodTimer = StartTimer(_gracePeriod, Input.GracePeriodOver);
+
+    /// <summary>
+    /// Starts a timer on the run's clock that posts <paramref name="over"/> once <paramref name="delay"/> has passed, and gives it;
+    /// an unlimited delay makes no timer and posts nothing. A clock that refuses the timer has the wait run out at once: it posts
+    /// <paramref name="over"/> now, carrying the refusal, which the run's loop takes after the inputs already in the inbox.
+    /// </summary>
+    private ITimer? StartTimer(TimeSpan delay, Input over)
     {
+        if (ClockWaitRules.IsUnlimited(delay))
+        {
+            return null;
+        }
+
         try
         {
-            _gracePeriodTimer = _clock.CreateTimer(
-                static loop => ((RunLoop)loop!).Inbox.Post(Input.GracePeriodOver),
-                this,
-                _gracePeriod,
-                Timeout.InfiniteTimeSpan);
+            return _clock.CreateTimer(_ => Inbox.Post(over), null, delay, Timeout.InfiniteTimeSpan);
         }
-        catch (Exception)
+        catch (Exception refused)
         {
             // The clock is the app's code, and one that refuses a timer, as the instant clock does past its guard, must not fault
-            // the run: the grace period it cannot measure runs out at once, as the reporter wait's does.
-            Inbox.Post(Input.GracePeriodOver);
+            // the run: the wait it cannot measure runs out at once.
+            Inbox.Post(over with { Payload = refused });
+            return null;
         }
     }
 
@@ -352,31 +361,17 @@ internal sealed class RunLoop
     /// <summary>
     /// The run has ended: no event follows, and the loop waits for the reporters to be done, as an input, for at most the reporter
     /// wait, which starts now, on the run's clock, the event that says the run ended being queued. Its running out is an input too.
-    /// With nothing to wait for, no timer is made, so a run with no busy reporter asks nothing more of its clock.
+    /// With nothing to wait for, no timer is made, so a run with no busy reporter asks nothing more of its clock. A clock that
+    /// refuses the timer has the wait run out at once, and each reporter it drops carries the clock's refusal.
     /// </summary>
     private void End(Exception? journalError)
     {
         _journalError = journalError;
         LetGoOfTheTokenAndTheTimer();
         var nothingToWaitFor = _delivery.Complete(() => Inbox.Post(Input.ReportersDone));
-        if (nothingToWaitFor || ClockWaitRules.IsUnlimited(_reporterWait))
+        if (!nothingToWaitFor)
         {
-            return;
-        }
-
-        try
-        {
-            _reporterWaitTimer = _clock.CreateTimer(
-                static loop => ((RunLoop)loop!).Inbox.Post(Input.ReporterWaitOver),
-                this,
-                _reporterWait,
-                Timeout.InfiniteTimeSpan);
-        }
-        catch (Exception refused)
-        {
-            // The clock is the app's code, and one that refuses a timer, as the instant clock does past its guard, must not fault
-            // a run that has ended: the wait it cannot measure runs out at once, and the drops carry the clock's refusal.
-            _delivery.DropTheBusy(refused);
+            _reporterWaitTimer = StartTimer(_reporterWait, Input.ReporterWaitOver);
         }
     }
 }

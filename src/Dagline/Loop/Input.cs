@@ -40,8 +40,9 @@ internal enum InputKind
     ReportersDone,
 
     /// <summary>
-    /// The reporter wait has run out. Not an input of the core: the loop reads it, once the run has ended, and drops each reporter
-    /// still busy, which makes the reporters done.
+    /// The reporter wait has run out, or the run's clock refused its timer, whose refusal it then carries. Not an input of the
+    /// core: the loop reads it, once the run has ended, and drops each reporter still busy, with the refusal as the cause, which
+    /// makes the reporters done.
     /// </summary>
     ReporterWaitOver,
 
@@ -57,7 +58,10 @@ internal enum InputKind
     /// <summary>A stop is asked for, by the requester the input carries: start nothing new, signal the tasks, wait the grace period.</summary>
     Stop,
 
-    /// <summary>The grace period of the stop has run out: the run lets go of the tasks still running.</summary>
+    /// <summary>
+    /// The grace period of the stop has run out, or the run's clock refused its timer, whose refusal it then carries: the run lets go
+    /// of the tasks still running.
+    /// </summary>
     GracePeriodOver,
 }
 
@@ -70,6 +74,7 @@ internal enum InputKind
 /// <param name="Payload">
 /// What the input carries beyond its task: the <see cref="TaskOutcome"/> of <see cref="InputKind.BodyEnded"/>, the text of a
 /// task's report, the failure of <see cref="InputKind.Written"/>, which is <see langword="null"/> when the write landed, the
+/// clock's refusal of the timer of <see cref="InputKind.ReporterWaitOver"/> or <see cref="InputKind.GracePeriodOver"/>, the
 /// <see cref="StopRequester"/> of <see cref="InputKind.Stop"/> and of a <see cref="InputKind.Start"/> with a stop already asked
 /// for, or the <see cref="CheckpointSave"/> of <see cref="InputKind.CheckpointSave"/>.
 /// </param>
@@ -115,6 +120,7 @@ internal readonly record struct Input(InputKind Kind, BuiltTask? Task = null, ob
 
     public TaskOutcome Outcome => (TaskOutcome)Payload!;
 
+    /// <summary>The failure of a write, or the clock's refusal of a wait's timer: <see langword="null"/> for neither.</summary>
     public Exception? Failure => (Exception?)Payload;
 
     /// <summary>
