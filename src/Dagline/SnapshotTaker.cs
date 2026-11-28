@@ -184,7 +184,14 @@ internal sealed class SnapshotTaker(
             if (_laidAtTake[position] != _takes && ReadSample(position))
             {
                 _laidAtTake[position] = _takes;
-                _taking.Add((position, _nodes[position].WithProgress(_laid[position])));
+                var node = _nodes[position];
+                var laid = node.WithProgress(_laid[position]);
+
+                // A sample can change its version and come back to the progress the node shows: the node stays, and its chunk with it.
+                if (!ReferenceEquals(laid, node))
+                {
+                    _taking.Add((position, laid));
+                }
             }
         }
     }
