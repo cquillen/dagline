@@ -24,9 +24,6 @@ namespace Dagline;
 /// <param name="checkpoint">The checkpoint the journal hands back to the task, or empty for none.</param>
 internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
 {
-    /// <summary>How many warnings, and separately how many detail lines, are kept for one task. The rest are counted.</summary>
-    private const int _kept = 100;
-
     private bool _failureReported;
     private int _openWaitingScopes;
 
@@ -191,14 +188,14 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     public bool TakeCountsBeyondKept(int warnings, int detail)
     {
         var changed = false;
-        if (_warnings.Count >= _kept && warnings != _warningsBeyondKeptTaken)
+        if (_warnings.Count >= TaskSample.Kept && warnings != _warningsBeyondKeptTaken)
         {
             _warningsOmitted += warnings - _warningsBeyondKeptTaken;
             _warningsBeyondKeptTaken = warnings;
             changed = true;
         }
 
-        if (_detail.Count >= _kept && detail != _detailBeyondKeptTaken)
+        if (_detail.Count >= TaskSample.Kept && detail != _detailBeyondKeptTaken)
         {
             _detailOmitted += detail - _detailBeyondKeptTaken;
             _detailBeyondKeptTaken = detail;
@@ -209,21 +206,14 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     }
 
     /// <summary>
-    /// Adds a warning, as one line, while the task has fewer than the number kept, and produces <see cref="WarningAdded"/>.
-    /// A warning beyond the number kept is only counted, and produces nothing.
+    /// Adds a warning that is kept, as one line, and produces <see cref="WarningAdded"/>. Only a kept warning reaches the instance:
+    /// the task's sample decides which are kept and counts the rest.
     /// </summary>
     public TaskChange? Warn(string warning, DateTimeOffset now)
     {
         if (!IsRunning)
         {
             return null;
-        }
-
-        if (_warnings.Count >= _kept)
-        {
-            _warningsOmitted++;
-
-            return Changed();
         }
 
         var kept = LineBreaks.OneLine(warning);
@@ -416,7 +406,7 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     private void AddDetailLines(IEnumerable<string> texts)
     {
         string[] lines = [.. texts.SelectMany(LineBreaks.Lines)];
-        var kept = Math.Min(lines.Length, _kept - _detail.Count);
+        var kept = Math.Min(lines.Length, TaskSample.Kept - _detail.Count);
 
         _detail = [.. _detail, .. lines.Take(kept)];
         _detailOmitted += lines.Length - kept;
