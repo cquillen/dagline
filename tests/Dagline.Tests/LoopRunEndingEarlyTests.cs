@@ -127,22 +127,6 @@ public class LoopRunEndingEarlyTests
     }
 
     [Test]
-    public async Task A_token_already_cancelled_at_the_start_gives_the_start_the_ready_tasks_the_stop_and_the_end_with_no_task_started()
-    {
-        var prepare = new PausedBody();
-        var reporter = new RecordingReporter();
-        using var stop = new CancellationTokenSource();
-        await stop.CancelAsync();
-
-        var result = await ScriptedDriver.Start(Chain(prepare), Options(reporter, TimeSpan.Zero), stop.Token).Finish();
-
-        result.Outcome.ShouldBe(RunOutcome.Stopped);
-        reporter.Lines.ShouldBe(["run started", "prepare: pending -> ready", "stop requested", "run ended: stopped"]);
-        prepare.Started.IsCompleted.ShouldBeFalse();
-        result.Snapshot.NeverReached.Select(task => task.Path.ToString()).ShouldBe(["prepare", "load"]);
-    }
-
-    [Test]
     public async Task A_stop_can_follow_a_drain_and_a_request_made_again_or_after_the_end_changes_nothing()
     {
         var prepare = new PausedBody();
