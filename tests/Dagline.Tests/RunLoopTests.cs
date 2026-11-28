@@ -350,7 +350,7 @@ public class RunLoopTests
     {
         public int? ContinuedRun { get; private set; }
 
-        public async ValueTask OnEventAsync(RunEvent runEvent, Snapshot snapshot, CancellationToken cancellationToken)
+        public ValueTask OnEventAsync(RunEvent runEvent, Snapshot snapshot, CancellationToken cancellationToken)
         {
             if (runEvent is RunEnded)
             {
@@ -359,6 +359,8 @@ public class RunLoopTests
                     .Finish(TimeSpan.Zero);
                 ContinuedRun = continued.Snapshot.Journal!.Run;
             }
+
+            return ValueTask.CompletedTask;
         }
     }
 
