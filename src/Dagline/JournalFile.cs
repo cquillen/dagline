@@ -26,7 +26,7 @@ namespace Dagline;
 /// </para>
 /// <para>
 /// Opening checks in the order a run needs: the lock (<see cref="JournalLock"/>), then the file, then what it holds.
-/// It is not thread-safe: the run appends under its lock.
+/// It is not thread-safe: only the run's loop appends, one write at a time (ADR 0015).
 /// </para>
 /// </remarks>
 internal sealed class JournalFile : IDisposable

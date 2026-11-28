@@ -19,7 +19,7 @@ namespace Dagline;
 /// An instance lives as long as its run, and one that held on to its latest snapshot would point from a long-lived object
 /// at a new one with every change, which makes the garbage collector collect an older generation far more often.
 /// </para>
-/// <para>It is not thread-safe: the run calls it under its lock.</para>
+/// <para>It is not thread-safe: only the run's loop calls it, one input at a time (ADR 0015).</para>
 /// </remarks>
 /// <param name="task">The task this is an instance of.</param>
 /// <param name="checkpoint">The checkpoint the journal hands back to the task, or empty for none.</param>
@@ -73,10 +73,10 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     // Each report checks this itself: a helper that took the report as a lambda cost every report a closure.
     private bool IsRunning => Status is NodeStatus.Running;
 
-    /// <summary>The task as a snapshot shows it now. Each call makes a new one.</summary>
     /// <summary>How many warnings the task has added: those kept and those only counted.</summary>
     public int WarningCount => _warnings.Count + _warningsOmitted;
 
+    /// <summary>The task as a snapshot shows it now. Each call makes a new one.</summary>
     public NodeSnapshot ToNodeSnapshot() => new(task, Status, TaskCounts.OfOneTask(Status, waiting: _waitingSince is not null, _isEarlierSuccess))
     {
         Failure = _failure,
