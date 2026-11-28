@@ -111,6 +111,9 @@ internal sealed class HostedReporter(IReporter reporter, IRunHost host, Action f
 
     private RunEvent? _inCall;
 
+    // Made at the first schedule and kept, so that no delegate is allocated at each one after it.
+    private Func<Task>? _deliver;
+
     private bool _scheduled;
     private bool _completed;
     private bool _finished;
@@ -137,7 +140,7 @@ internal sealed class HostedReporter(IReporter reporter, IRunHost host, Action f
             _scheduled = true;
         }
 
-        host.DeliverToReporter(DeliverAsync);
+        host.DeliverToReporter(_deliver ??= DeliverAsync);
     }
 
     /// <summary>Says that no event will follow: the reporter finishes once it has handled those queued, or at once when it has.</summary>
