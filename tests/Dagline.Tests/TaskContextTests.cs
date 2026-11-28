@@ -35,18 +35,22 @@ public class TaskContextTests
         var builder = new GraphBuilder();
         builder.Task("prepare", context => Task.Delay(TimeSpan.FromMinutes(1), context.TimeProvider));
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock });
-        await clock.AdvanceUntilAsync(run, TimeSpan.FromSeconds(10));
-        var result = await run;
+        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock });
+        run.Pump();
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        var result = await run.Finish();
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         var prepare = result.Snapshot.Nodes[0];
-        (prepare.Settled!.Value - prepare.Started!.Value).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMinutes(1));
+        (prepare.Settled!.Value - prepare.Started!.Value).ShouldBe(TimeSpan.FromMinutes(1));
     }
 
     [Test]
     public async Task A_context_called_from_several_threads_at_once_loses_no_report()
     {
+        // A test of thread safety, not of an order: every interleaving of the threads must give the same result, and the run is
+        // repeated only to make likelier the interleaving that a missing lock would show.
         const int repeats = 50;
         const int threads = 4;
         const int reportsOfEachThread = 25;
