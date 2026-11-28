@@ -305,7 +305,7 @@ public class TaskCountsTests
         warning.Release();
         var result = await run.Finish();
 
-        // A count beyond the kept shows once the run next builds a snapshot, here the task's settle: LoopReportTests pins when.
+        // A count beyond the kept shows once the run next builds a snapshot, here the task's settle: TaskReportTests pins when.
         atTheNumberKept[noisy.Path].WarningCount.ShouldBe(100);
         atTheNumberKept[tenant.Path].WarningCount.ShouldBe(100);
         result.Snapshot[noisy.Path].WarningCount.ShouldBe(101);
@@ -342,7 +342,7 @@ public class TaskCountsTests
         warning.Release();
         var result = await run.Finish();
 
-        // A count beyond the kept shows once the run next builds a snapshot, here the task's settle: LoopReportTests pins when.
+        // A count beyond the kept shows once the run next builds a snapshot, here the task's settle: TaskReportTests pins when.
         atTheNumberKept[shard.Path].WarningCount.ShouldBe(100);
         result.Snapshot[tenant.Path].WarningCount.ShouldBe(102);
         result.Snapshot[noisy.Path].WarningsOmitted.ShouldBe(2);

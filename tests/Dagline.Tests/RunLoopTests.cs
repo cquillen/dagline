@@ -7,7 +7,7 @@ namespace Dagline.Tests;
 /// A chain of tasks run by the one loop that owns a run (ADR 0015): scripted on the test's own thread, and on the thread pool, each
 /// giving the same events, snapshots and journal for the same graph.
 /// </summary>
-public class LoopRunTests
+public class RunLoopTests
 {
     private static readonly string[] _chainLines =
     [

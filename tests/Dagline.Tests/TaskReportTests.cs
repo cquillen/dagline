@@ -8,7 +8,7 @@ namespace Dagline.Tests;
 /// failure are inputs, applied when the loop takes them, and progress is a sample, read by whoever builds a snapshot. Each test is
 /// scripted on the test's own thread, so it states when the loop applies what.
 /// </summary>
-public class LoopReportTests
+public class TaskReportTests
 {
     [Test]
     public async Task A_kept_warning_is_not_in_the_current_snapshot_when_the_call_returns_and_is_once_the_loop_has_applied_it()
