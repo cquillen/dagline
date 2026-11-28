@@ -195,7 +195,8 @@ internal sealed class StepCore
 
     /// <summary>
     /// Applies one input and answers with its effects, in order. The list is reused, as is the list of entries a record of
-    /// settles or starts carries: each holds until the next call.
+    /// settles or starts carries: each holds until the next call. An input that is not a write's result begins a step, and the
+    /// snapshots of the step's events show each running task's progress as sampled once for the step, at the first of them.
     /// </summary>
     /// <param name="input">The input. While a write is under way, the only input allowed is its result.</param>
     /// <param name="now">
@@ -213,6 +214,8 @@ internal sealed class StepCore
             Written(input);
             return _effects;
         }
+
+        _snapshots.BeginStep();
 
         // A save is answered whenever it comes, so that a task never waits for ever: after the end it is refused.
         if (HasEnded && input.Kind is not InputKind.CheckpointSave)
@@ -275,8 +278,15 @@ internal sealed class StepCore
     /// </summary>
     public Snapshot SnapshotAfter(SnapshotChange change) => _snapshots.Take(change);
 
-    /// <summary>The run as it is now. The snapshot of every event published so far must have been built first.</summary>
-    public Snapshot TakeSnapshot() => _snapshots.Take(ChangeSinceLastEvent());
+    /// <summary>
+    /// The run as it is now, with every running task's progress sampled afresh. The snapshot of every event published so far must
+    /// have been built first.
+    /// </summary>
+    public Snapshot TakeSnapshot()
+    {
+        _snapshots.BeginStep();
+        return _snapshots.Take(ChangeSinceLastEvent());
+    }
 
     /// <summary>
     /// The run starts: its start is recorded with its set-asides, flushed, then published, and the tasks with no dependency become

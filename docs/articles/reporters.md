@@ -57,7 +57,7 @@ A wait begins when the task's first open scope opens and ends when its last one 
 
 A warning is a step of its own, with one event. A warning a task adds before its body ends always comes before the event of that task settling.
 
-Progress is never an event. The status text and count a task reports change only the snapshot, and only the task's own node in it, never a group, so a task that reports often costs a reporter nothing.
+Progress is never an event. The status text and count a task reports change only the snapshot, and only the task's own node in it, never a group, so a task that reports often costs a reporter nothing. The snapshot handed with an event shows each running task's progress as sampled once for the event's step, as the step's first event is published: every event of one step, such as each task one settle makes ready, shows the same progress, and the [snapshot source](#progress-on-a-timer-the-snapshot-source) shows the latest.
 
 A failure is the step with the most consequences. Take a group `checks` that holds the task `verify`, a task `publish` that requires `checks`, and a task `report` that runs after `checks`. When `verify` fails, a reporter receives:
 

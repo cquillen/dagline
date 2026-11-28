@@ -24,8 +24,8 @@ namespace Dagline;
 /// <param name="slots">The run's slots, which give the size of the max running tasks and of each limit.</param>
 /// <param name="journal">What every snapshot of the run says about its journal, which is fixed for the run.</param>
 /// <param name="samples">
-/// The tasks' samples (ADR 0015), whose progress each take lays over every task running in the snapshot it takes, as sampled at
-/// the take.
+/// The tasks' samples (ADR 0015), whose progress each take lays over every task running in the snapshot it takes, as sampled
+/// once for the step the take is part of.
 /// </param>
 internal sealed class SnapshotTaker(
     IEnumerable<NodeSnapshot> atTheStart,
@@ -45,12 +45,13 @@ internal sealed class SnapshotTaker(
     private readonly Dictionary<int, object> _sinceLastChange = [];
     private ChunkedList<NodeSnapshot> _nodes = ChunkedList<NodeSnapshot>.From(atTheStart);
 
-    // The positions of the tasks running in the last snapshot taken, each with the progress last laid over
-    // it and the take that last laid it, and those positions as the run's current snapshot reads them.
+    // The positions of the tasks running in the last snapshot taken, each with the progress last laid over it and the step that
+    // last read its sample, the step that last read every one of them, and those positions as the run's current snapshot reads them.
     private readonly HashSet<int> _sampled = [];
     private ProgressSample[] _laid = [];
-    private int[] _laidAtTake = [];
-    private int _takes;
+    private int[] _readInStep = [];
+    private int _steps;
+    private int _sweptInStep;
     private int[]? _sampledAsRead = [];
 
     // Most events take or give back no slot, so their changes share the last tally, and their snapshots what was built from it.
@@ -99,6 +100,12 @@ internal sealed class SnapshotTaker(
         return change;
     }
 
+    /// <summary>
+    /// Begins a step: the next take reads the sample of every running task afresh, and each take after it until the next step
+    /// lays the progress that take read, so the snapshots of one step's events show one sample of each task (ADR 0015).
+    /// </summary>
+    public void BeginStep() => _steps++;
+
     /// <summary>The snapshot just after <paramref name="change"/>, which must be the oldest change not yet taken.</summary>
     public Snapshot Take(SnapshotChange change)
     {
@@ -141,20 +148,20 @@ internal sealed class SnapshotTaker(
     public int[] Sampled => _sampledAsRead ??= [.. _sampled];
 
     /// <summary>
-    /// Lays the progress of each task running in the snapshot being taken over it: a running task's node built for this change
-    /// carries no progress of its own, so it is given the sample read now, as is any other running task whose progress has changed
-    /// since the last take. A task stops being sampled with the first node taken for it that is not running, which carries the
-    /// progress frozen into its instance as it settled.
+    /// Lays the progress of each task running in the snapshot being taken over it, as sampled once for the step. A running task's
+    /// node built for this change carries no progress of its own, so it is given its sample: the one read earlier in the step, or
+    /// one read now. The first take of a step also reads every other running task's sample and lays those that have changed since
+    /// the step before; a later take of the step reads none, so a burst of events costs one sampling. A task stops being sampled
+    /// with the first node taken for it that is not running, which carries the progress frozen into its instance as it settled.
     /// </summary>
     private void LayProgressOver()
     {
         if (_laid.Length == 0)
         {
             _laid = new ProgressSample[positions.Count];
-            _laidAtTake = new int[positions.Count];
+            _readInStep = new int[positions.Count];
         }
 
-        _takes++;
         for (var i = 0; i < _taking.Count; i++)
         {
             var (position, node) = _taking[i];
@@ -174,16 +181,31 @@ internal sealed class SnapshotTaker(
                 _sampledAsRead = null;
             }
 
-            ReadSample(position);
-            _laidAtTake[position] = _takes;
+            if (_readInStep[position] != _steps)
+            {
+                _readInStep[position] = _steps;
+                ReadSample(position);
+            }
+
             _taking[i] = (position, node.WithProgress(_laid[position]));
         }
 
+        if (_sweptInStep == _steps)
+        {
+            return;
+        }
+
+        _sweptInStep = _steps;
         foreach (var position in _sampled)
         {
-            if (_laidAtTake[position] != _takes && ReadSample(position))
+            if (_readInStep[position] == _steps)
             {
-                _laidAtTake[position] = _takes;
+                continue;
+            }
+
+            _readInStep[position] = _steps;
+            if (ReadSample(position))
+            {
                 var node = _nodes[position];
                 var laid = node.WithProgress(_laid[position]);
 

@@ -23,7 +23,7 @@ Four rules follow.
 
 - A warning or a wait shows in the run's current snapshot once the loop has applied it, not when the call that made it returns. Progress shows on the next read. A task has no way to learn that a report has been applied, and needs none.
 - A checkpoint save completes when its entry is on disk, and no other caller ever waits for a write.
-- The snapshot handed with an event shows every running task's progress as sampled when the event is published, so it is still everything as of one instant.
+- The snapshots handed with one step's events show every running task's progress as sampled once for that step, as the first of them is published, so a step's events agree on its progress as they do on its time. A task that starts in the step has reported nothing by then, and shows its first progress in a later step or on a read of the current snapshot, which lays the latest sample over it.
 - A step keeps one time: the events decided after a write carry the time of the happening that began the step. That time is read when the loop takes the input, not when the task made its call, so one reader of the clock keeps the times of events in the order of the events. A warning or a wait made under load carries a time later than its call by however long it queued.
 - A step's events are published as its writes land, not all at once: an event decided before a write is published before it.
 - The snapshot of an event is built as that event is published, and never for every event of a step beforehand: a step that makes twenty thousand tasks ready would otherwise hold twenty thousand snapshots.
@@ -36,3 +36,5 @@ Four rules follow.
 ## Amendment
 
 Spec #139 has the loop read the run's clock once for each input it takes. It does so for every input but the message, detail lines and a reported failure. Those are never events and carry no time, so a task that reports them often leaves the clock alone, and no event takes its time from them. Every input that can begin an event reads the clock once, as do the inputs the loop reads for itself, such as the reporters being done.
+
+2026-11-28: The snapshots of one step's events share one sample of each running task's progress, read as the first of them is published, where each event's snapshot had read every sample afresh. A step that makes twenty thousand tasks ready publishes twenty thousand events, and each new sample of a task still reporting cost every one of their snapshots a new node and a copy of the chunk of nodes it sits in. In the `ProgressDuringABurst` benchmark, three tasks reporting through such a burst, a run's allocation fell from about 325 MB to about 288 MB in each of three pairs of runs, and its time from 392, 354 and 338 ms to 333, 294 and 336 ms, times that each varied by up to a fifth from run to run.

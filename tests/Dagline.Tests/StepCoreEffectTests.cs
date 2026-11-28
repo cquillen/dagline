@@ -167,6 +167,66 @@ public class StepCoreEffectTests
     }
 
     [Test]
+    public void The_snapshots_of_one_steps_events_show_a_running_tasks_progress_as_sampled_at_the_first_of_them()
+    {
+        var builder = new GraphBuilder();
+        builder.Task("load", _ => Task.CompletedTask);
+        var hubNode = builder.Task("hub", _ => Task.CompletedTask);
+        builder.Task("check", _ => Task.CompletedTask).Requires(hubNode);
+        builder.Task("verify", _ => Task.CompletedTask).Requires(hubNode);
+        var graph = builder.Build();
+        var (load, hub, check) = (graph.Tasks[0], graph.Tasks[1], graph.Tasks[2]);
+        var core = new StepCore(graph, Settings(graph), journal: null, new UnreadSource());
+        Described(core, core.Apply(Input.Start, _now));
+
+        List<long?> counts = [];
+        long count = 17;
+        core.Samples[load].SetCount(count, 40);
+        foreach (var effect in core.Apply(Input.BodyEnded(hub, TaskOutcome.Succeeded), _now).Where(effect => effect.Kind is EffectKind.Publish))
+        {
+            counts.Add(core.SnapshotAfter(effect.Change)[load.Path].Count);
+            core.Samples[load].SetCount(++count, 40);
+        }
+
+        var nextStep = core.Apply(Input.BodyEnded(check, TaskOutcome.Succeeded), _now).First(effect => effect.Kind is EffectKind.Publish);
+        var afterTheStep = core.SnapshotAfter(nextStep.Change)[load.Path].Count;
+
+        // The hub's settle, then check and verify each made ready and started.
+        counts.ShouldBe([17, 17, 17, 17, 17]);
+        afterTheStep.ShouldBe(count);
+    }
+
+    [Test]
+    public void On_a_journal_a_steps_events_share_one_sample_of_a_running_tasks_progress_across_its_writes()
+    {
+        var builder = new GraphBuilder();
+        builder.Task("load", _ => Task.CompletedTask);
+        var hubNode = builder.Task("hub", _ => Task.CompletedTask);
+        builder.Task("check", _ => Task.CompletedTask).Requires(hubNode);
+        var graph = builder.Build();
+        var (load, hub) = (graph.Tasks[0], graph.Tasks[1]);
+        var core = new StepCore(graph, Settings(graph), JournalFold.Of(new HeaderEntry(1, "journal", _now), []), new UnreadSource());
+        Described(core, core.Apply(Input.Start, _now));
+        Described(core, core.Apply(Input.Written(null), default));
+        Described(core, core.Apply(Input.Written(null), default));
+
+        List<long?> counts = [];
+        long count = 17;
+        core.Samples[load].SetCount(count, 40);
+        foreach (var input in new[] { Input.BodyEnded(hub, TaskOutcome.Succeeded), Input.Written(null), Input.Written(null) })
+        {
+            foreach (var effect in core.Apply(input, _now).Where(effect => effect.Kind is EffectKind.Publish))
+            {
+                counts.Add(core.SnapshotAfter(effect.Change)[load.Path].Count);
+                core.Samples[load].SetCount(++count, 40);
+            }
+        }
+
+        // The hub's settle and check made ready, published once the settle is written, then check started, once its start is.
+        counts.ShouldBe([17, 17, 17]);
+    }
+
+    [Test]
     public void While_a_write_is_under_way_the_core_takes_no_input_but_its_result()
     {
         var (graph, prepare, _) = Chain();
