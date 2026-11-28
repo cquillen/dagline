@@ -53,6 +53,12 @@ public sealed record RunOptions
     /// The clock of the run. Event times, each task's start and settle times, and the run's own start and end are read from it,
     /// and every task body receives it on its context. The default is <see cref="TimeProvider.System"/>.
     /// </summary>
+    /// <remarks>
+    /// The run also makes the timers of <see cref="GracePeriod"/> and <see cref="ReporterWait"/> on it. A clock that throws instead
+    /// of making one has that wait run out at once, as each says. A timer that throws as the run disposes it, once its wait is no
+    /// longer needed, is let go of all the same, and what it threw is dropped: the run still returns its result. A clock that
+    /// throws as the run reads the time faults the run's result (see <see cref="Run.Result"/>).
+    /// </remarks>
     /// <exception cref="ArgumentNullException">The value set is <see langword="null"/>.</exception>
     public TimeProvider TimeProvider
     {
@@ -77,7 +83,8 @@ public sealed record RunOptions
     /// running, the run publishes <see cref="GraceEnded"/>,
     /// records each of those tasks as <see cref="NodeStatus.Cancelled"/> in declaration order and lets go of it: the run returns
     /// while its body may still be running. A <see cref="TimeProvider"/> that throws instead of making the grace period's timer
-    /// makes the grace period run out at once, as if it had, rather than faulting the run.
+    /// makes the grace period run out at once, as if it had, rather than faulting the run, and one whose timer throws as the run
+    /// disposes it is let go of all the same (see <see cref="TimeProvider"/>).
     /// </para>
     /// <para>
     /// <see cref="TimeSpan.Zero"/> lets go of the running tasks at once, in the step that applies the stop.
@@ -155,7 +162,8 @@ public sealed record RunOptions
     /// <para>
     /// If the clock refuses to make the wait's timer, by throwing from <see cref="System.TimeProvider.CreateTimer"/>, the wait
     /// runs out at once: each reporter still busy is dropped, and its error's
-    /// <see cref="Exception.InnerException"/> is what the clock threw. The run still returns its result.
+    /// <see cref="Exception.InnerException"/> is what the clock threw. The run still returns its result, as it does when the
+    /// wait's timer throws as the run disposes it (see <see cref="TimeProvider"/>).
     /// </para>
     /// </remarks>
     public TimeSpan ReporterWait { get; init; } = TimeSpan.FromSeconds(30);

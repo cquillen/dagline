@@ -315,6 +315,66 @@ public class RunLoopTests
         listed.Ending.ShouldBe(JournalEnding.Died);
     }
 
+    [Test]
+    public async Task A_grace_period_timer_that_throws_as_it_is_disposed_is_let_go_of_and_the_run_ends_with_its_result()
+    {
+        var clock = new CountingClock { TimersThrowWhenDisposed = true };
+        var export = new PausedBody();
+        var builder = new GraphBuilder();
+        var exportTask = builder.Task("export", export.Body);
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock });
+        run.Pump();
+        await export.Started;
+        run.Run.Stop();
+        run.Pump();
+        clock.TimersMade.ShouldBe(1);
+
+        export.Throw(new OperationCanceledException());
+        var result = run.Finish(TimeSpan.Zero);
+
+        result.Outcome.ShouldBe(RunOutcome.Stopped);
+        result.Snapshot[exportTask.Path].Status.ShouldBe(NodeStatus.Cancelled);
+        result.ReporterErrors.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void A_reporter_wait_timer_that_throws_as_it_is_disposed_is_let_go_of_and_the_run_ends_with_its_result()
+    {
+        var clock = new CountingClock { TimersThrowWhenDisposed = true };
+        var behind = new HeldReporter();
+        var run = ScriptedRun.Start(Chain(), new RunOptions { Journal = Journal.None, Reporters = [behind], TimeProvider = clock });
+        run.Pump();
+        behind.Lines.ShouldBe(["run started"]);
+        clock.TimersMade.ShouldBe(1);
+
+        behind.Release();
+        var result = run.Finish(TimeSpan.Zero);
+
+        result.Outcome.ShouldBe(RunOutcome.Complete);
+        result.ReporterErrors.ShouldBeEmpty();
+        behind.Lines.ShouldBe(_chainLines);
+    }
+
+    [Test]
+    public async Task A_fault_inside_the_loop_faults_the_result_though_the_grace_period_timer_throws_as_it_is_disposed()
+    {
+        // The start and the stop read the clock, and the body's end, the third read, throws.
+        var clock = new CountingClock { FailAtRead = 3, TimersThrowWhenDisposed = true };
+        var export = new PausedBody();
+        var builder = new GraphBuilder();
+        builder.Task("export", export.Body);
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock });
+        run.Pump();
+        await export.Started;
+        run.Run.Stop();
+        run.Pump();
+        clock.TimersMade.ShouldBe(1);
+
+        export.Throw(new OperationCanceledException());
+
+        Should.Throw<InvalidOperationException>(() => run.Finish(TimeSpan.Zero)).Message.ShouldBe(CountingClock.Failure);
+    }
+
     private static Graph Chain()
     {
         var builder = new GraphBuilder();
@@ -364,7 +424,10 @@ public class RunLoopTests
         }
     }
 
-    /// <summary>A clock that moves on one second at each read and counts the reads; it can be told to throw at one of them.</summary>
+    /// <summary>
+    /// A clock that moves on one second at each read and counts the reads; it can be told to throw at one of them, and to make
+    /// timers that never fire and throw as they are disposed.
+    /// </summary>
     private sealed class CountingClock : TimeProvider
     {
         public const string Failure = "The clock broke.";
@@ -375,10 +438,45 @@ public class RunLoopTests
 
         public int? FailAtRead { get; init; }
 
+        public bool TimersThrowWhenDisposed { get; init; }
+
+        public int TimersMade { get; private set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            TimersMade++;
+            return TimersThrowWhenDisposed ? new TimerThatThrowsWhenDisposed() : base.CreateTimer(callback, state, dueTime, period);
+        }
+
         public override DateTimeOffset GetUtcNow()
         {
             Reads++;
             return Reads == FailAtRead ? throw new InvalidOperationException(Failure) : First.AddSeconds(Reads - 1);
         }
+    }
+
+    /// <summary>A reporter held at its first event until the test releases it, its call resuming on the scripted run's pump.</summary>
+    private sealed class HeldReporter : IReporter
+    {
+        private readonly TaskCompletionSource _released = new();
+
+        public List<string> Lines { get; } = [];
+
+        public void Release() => _released.SetResult();
+
+        public async ValueTask OnEventAsync(RunEvent runEvent, Snapshot snapshot, CancellationToken cancellationToken)
+        {
+            Lines.Add(EventLine.Describe(runEvent));
+            await _released.Task;
+        }
+    }
+
+    private sealed class TimerThatThrowsWhenDisposed : ITimer
+    {
+        public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+        public void Dispose() => throw new InvalidOperationException("The timer broke as it was disposed.");
+
+        public ValueTask DisposeAsync() => throw new InvalidOperationException("The timer broke as it was disposed.");
     }
 }

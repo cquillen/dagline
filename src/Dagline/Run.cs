@@ -48,10 +48,19 @@ public sealed class Run : ISnapshotSource
     /// the same task each time it is read, and <see cref="Runner.RunAsync"/> returns it.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// A task's exception, a reporter's exception, the cancellation of the run's token and a journal write that fails never fault
     /// it. A run whose journal could no longer be written ends with the run outcome <see cref="RunOutcome.Unrecorded"/>, and its
     /// result carries the file system's failure in <see cref="RunResult.JournalError"/> beside its reporter errors (see
     /// <see cref="Runner.Start"/>).
+    /// </para>
+    /// <para>
+    /// It faults only when the run itself breaks: a fault in Dagline, or app code the run calls that broke it, such as a
+    /// <see cref="RunOptions.TimeProvider"/> that throws as the run reads the time. It then faults with that exception, and the run
+    /// lets go of its journal, so that a later run can continue it, but does not stop its tasks: their cancellation token is not
+    /// signalled, a body still running goes on until it ends of itself, nothing it reports from then on changes anything, and a
+    /// checkpoint save it makes is refused. The reporters' tokens are not cancelled either.
+    /// </para>
     /// </remarks>
     public Task<RunResult> Result { get; }
 

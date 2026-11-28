@@ -19,7 +19,9 @@ namespace Dagline;
 /// </para>
 /// <para>
 /// Each turn of the loop is run by the host: the first when the run starts, and each after the loop finds its inbox empty, when an
-/// input is posted. A fault inside the loop faults the run's result and closes the inbox.
+/// input is posted. A fault inside the loop faults the run's result and closes the inbox, and does not stop the tasks or signal
+/// their token (ADR 0015). Each thing the loop lets go of as it faults is let go of even if another throws, so the result is
+/// always completed.
 /// </para>
 /// </remarks>
 [SuppressMessage(
@@ -156,21 +158,20 @@ internal sealed class RunLoop
             }
 
             Inbox.Close();
-            _reporterWaitTimer?.Dispose();
+            LetGoOf(_reporterWaitTimer);
             var ended = Source.Current;
             _result.TrySetResult(new RunResult(ended.Outcome!.Value, ended, _delivery.Errors, _journalError));
         }
         catch (Exception fault)
         {
-            // A fault in Dagline itself: the app awaiting the result is told, and so is a task awaiting a save, rather than either
-            // being left waiting for ever. Closing the inbox refuses the saves still queued.
+            // A fault in Dagline itself, or in app code that broke the run: the app awaiting the result is told, and so is a task
+            // awaiting a save, rather than either being left waiting for ever. Closing the inbox refuses the saves still queued. The
+            // tasks are not stopped, and their token is not signalled.
             _lastSave?.Refuse(fault);
             Inbox.Close();
-
-            // Let go of, so that a later run can continue it: closing it again, after the run's end closed it, does nothing.
-            _journal?.Dispose();
+            LetGoOfTheJournal();
             LetGoOfTheTokenAndTheTimer();
-            _reporterWaitTimer?.Dispose();
+            LetGoOf(_reporterWaitTimer);
             _result.TrySetException(fault);
         }
     }
@@ -364,7 +365,41 @@ internal sealed class RunLoop
     private void LetGoOfTheTokenAndTheTimer()
     {
         _hearsTheStop.Unregister();
-        _gracePeriodTimer?.Dispose();
+        LetGoOf(_gracePeriodTimer);
+    }
+
+    /// <summary>
+    /// Disposes a timer of the run's clock. A timer that throws as it is disposed is let go of all the same, and what it threw is
+    /// dropped: it can only post that its wait ran out, which the inbox drops once the loop has gone, as the core does once the
+    /// run has ended.
+    /// </summary>
+    private static void LetGoOf(ITimer? timer)
+    {
+        try
+        {
+            timer?.Dispose();
+        }
+        catch (Exception)
+        {
+            // The clock is the app's code, and one whose timer throws as it is disposed must not fault the run, nor keep a run
+            // that has faulted from completing its result.
+        }
+    }
+
+    /// <summary>
+    /// Closes the journal after a fault, so that a later run can continue it: closing it again, after the run's end closed it, does
+    /// nothing. Whatever closing it throws is dropped, so that the result is still faulted with what faulted the loop.
+    /// </summary>
+    private void LetGoOfTheJournal()
+    {
+        try
+        {
+            _journal?.Dispose();
+        }
+        catch (Exception)
+        {
+            // The run is already faulting with the fault that matters; this one must not take its place, nor leave the app waiting.
+        }
     }
 
     /// <summary>
