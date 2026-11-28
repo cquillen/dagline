@@ -86,6 +86,10 @@ internal sealed class StepCore
     private readonly List<BuiltTask> _settling = [];
     private readonly List<BuiltTask> _starting = [];
 
+    // The entries of the settles and the starts, made for every task: refilled for each write, which the loop makes before the next
+    // input is applied.
+    private readonly List<JournalEntry> _entries = [];
+
     // The checkpoint save whose entry the write under way records, and its task.
     private (BuiltTask Task, CheckpointSave Save)? _saving;
 
@@ -190,7 +194,8 @@ internal sealed class StepCore
     private bool NothingIsRunning => _rollUp.InRun(NodeStatus.Running) == 0;
 
     /// <summary>
-    /// Applies one input and answers with its effects, in order. The list is reused: it holds until the next call.
+    /// Applies one input and answers with its effects, in order. The list is reused, as is the list of entries a record of
+    /// settles or starts carries: each holds until the next call.
     /// </summary>
     /// <param name="input">The input. While a write is under way, the only input allowed is its result.</param>
     /// <param name="now">
@@ -361,14 +366,14 @@ internal sealed class StepCore
             return;
         }
 
-        List<JournalEntry> entries = [];
-        Settle(task, changes, entries);
+        _entries.Clear();
+        Settle(task, changes, _entries);
         if (InstanceOf(task).Status is NodeStatus.Failed)
         {
-            Block(task, entries);
+            Block(task, _entries);
         }
 
-        Record(entries, JournalFlush.ToDisk, AfterWrite.Settles);
+        Record(_entries, JournalFlush.ToDisk, AfterWrite.Settles);
     }
 
     /// <summary>
@@ -583,10 +588,16 @@ internal sealed class StepCore
             return;
         }
 
-        Record(
-            _onAJournal ? [.. _starting.Select(task => new TaskStartedEntry(task.Path.ToString(), _now))] : [],
-            JournalFlush.None,
-            AfterWrite.Starts);
+        _entries.Clear();
+        if (_onAJournal)
+        {
+            foreach (var task in _starting)
+            {
+                _entries.Add(new TaskStartedEntry(task.Path.ToString(), _now));
+            }
+        }
+
+        Record(_entries, JournalFlush.None, AfterWrite.Starts);
     }
 
     /// <summary>The starts are written: they are published, then their bodies start, in declaration order.</summary>
@@ -834,23 +845,23 @@ internal sealed class StepCore
         }
 
         Publish(new GraceEnded(_now));
-        List<JournalEntry> entries = [];
+        _entries.Clear();
         foreach (var task in _graph.Tasks)
         {
             if (InstanceOf(task).Status is NodeStatus.Running)
             {
                 FreezeSampleOf(task);
-                Settle(task, InstanceOf(task).LeaveBehind(_now), entries);
+                Settle(task, InstanceOf(task).LeaveBehind(_now), _entries);
             }
         }
 
-        Record(entries, JournalFlush.ToDisk, AfterWrite.Settles);
+        Record(_entries, JournalFlush.ToDisk, AfterWrite.Settles);
     }
 
     /// <summary>
     /// Asks for a write as the last effect of the list and keeps what follows it until its result is given; or, with no journal,
     /// nothing to write, or once a write has failed, goes straight on. The settles and the starts, made for every task, build no
-    /// entries with no journal; the rest are few, and are built either way.
+    /// entries with no journal, and with one fill a list kept for them; the rest are few, and are built either way.
     /// </summary>
     private void Record(List<JournalEntry> entries, JournalFlush flush, AfterWrite follows)
     {
