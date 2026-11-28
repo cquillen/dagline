@@ -310,9 +310,9 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     /// What refuses a change of the task's checkpoint now: <see langword="null"/> while it is running, and otherwise the exception
     /// to answer the change with, since the task has settled, or the run has let go of it.
     /// </summary>
-    public InvalidOperationException? CheckpointChangeRefusal() => IsRunning ? null : new InvalidOperationException(
-        $"The task '{task.Path}' cannot change its checkpoint: it is {NameText.Of(Status)}, "
-        + "so the run no longer keeps anything it does. A task changes its checkpoint only while it is running.");
+    public InvalidOperationException? CheckpointChangeRefusal() => IsRunning
+        ? null
+        : CheckpointSave.RefusalOf(task, $"it is {NameText.Of(Status)}, so the run no longer keeps anything it does");
 
     /// <summary>
     /// Whether <paramref name="text"/> would change the task's checkpoint: <see langword="false"/> only for a clearing of a checkpoint

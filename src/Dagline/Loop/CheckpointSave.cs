@@ -25,7 +25,11 @@ internal sealed class CheckpointSave(string text, TaskCreationOptions completion
 
     /// <summary>Refuses the save of <paramref name="task"/> because the run's loop has gone, so nothing would keep it.</summary>
     public void RefuseAsTheRunHasEnded(BuiltTask task)
-        => Refuse(new InvalidOperationException(
-            $"The task '{task.Path}' cannot change its checkpoint: the run has ended, so it no longer keeps anything a task does. "
-            + "A task changes its checkpoint only while it is running."));
+        => Refuse(RefusalOf(task, "the run has ended, so it no longer keeps anything a task does"));
+
+    /// <summary>The exception that refuses a change of <paramref name="task"/>'s checkpoint, for the reason given.</summary>
+    /// <param name="task">The task whose change is refused.</param>
+    /// <param name="reason">Why the run keeps nothing the task does now, as a clause.</param>
+    public static InvalidOperationException RefusalOf(BuiltTask task, string reason) => new(
+        $"The task '{task.Path}' cannot change its checkpoint: {reason}. A task changes its checkpoint only while it is running.");
 }
