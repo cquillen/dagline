@@ -83,7 +83,6 @@ public class WaitUntilAsyncTests
         }
     }
 
-    private const int _repeats = 50;
     private static readonly DateTimeOffset _runStart = new(2026, 11, 11, 4, 12, 0, TimeSpan.Zero);
 
     [Test]
@@ -249,135 +248,121 @@ public class WaitUntilAsyncTests
     [Test]
     public async Task A_stop_during_a_delay_ends_the_helper_at_once_and_the_task_is_cancelled_after_its_wait_ends()
     {
-        for (var repeat = 0; repeat < _repeats; repeat++)
-        {
-            var fake = new FakeTimeProvider(_runStart);
-            var clock = new WatchedClock(fake);
-            var checks = 0;
-            var builder = new GraphBuilder();
-            var jobTask = builder.Task("job", context => context.WaitUntilAsync(
-                TimeSpan.FromSeconds(30),
-                _ =>
-                {
-                    checks++;
-                    return Task.FromResult(false);
-                },
-                "job 17 to finish"));
-            using var stop = new CancellationTokenSource();
-            var reporter = new RecordingReporter();
+        var checks = 0;
+        var builder = new GraphBuilder();
+        var jobTask = builder.Task("job", context => context.WaitUntilAsync(
+            TimeSpan.FromSeconds(30),
+            _ =>
+            {
+                checks++;
+                return Task.FromResult(false);
+            },
+            "job 17 to finish"));
+        var reporter = new RecordingReporter();
+        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var runStart = run.Scripted.TimeProvider.GetUtcNow();
+        run.Pump();
 
-            var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter] }, cancellationToken: stop.Token);
-            await clock.NextTimerAsync();
-            await stop.CancelAsync();
-            var result = await run;
+        checks.ShouldBe(1);
+        run.Stop();
+        var result = await run.Finish();
 
-            checks.ShouldBe(1);
-            result.Outcome.ShouldBe(RunOutcome.Stopped);
-            result.Snapshot[jobTask.Path].Status.ShouldBe(NodeStatus.Cancelled);
-            result.Snapshot[jobTask.Path].Settled.ShouldBe(_runStart);
-            reporter.Lines.ShouldBe(
-            [
-                "run started",
-                "job: pending -> ready",
-                "job: ready -> running",
-                "waiting job: job 17 to finish",
-                "stop requested",
-                "waited job",
-                "job: running -> cancelled",
-                "run ended: stopped",
-            ]);
-        }
+        checks.ShouldBe(1);
+        result.Outcome.ShouldBe(RunOutcome.Stopped);
+        result.Snapshot[jobTask.Path].Status.ShouldBe(NodeStatus.Cancelled);
+        result.Snapshot[jobTask.Path].Settled.ShouldBe(runStart);
+        reporter.Lines.ShouldBe(
+        [
+            "run started",
+            "job: pending -> ready",
+            "job: ready -> running",
+            "waiting job: job 17 to finish",
+            "stop requested",
+            "waited job",
+            "job: running -> cancelled",
+            "run ended: stopped",
+        ]);
     }
 
     [Test]
     public async Task A_helper_entered_after_a_stop_throws_without_calling_the_check_or_waiting()
     {
-        for (var repeat = 0; repeat < _repeats; repeat++)
+        var checks = 0;
+        var load = new StoppedBody(_ => { });
+        var builder = new GraphBuilder();
+        var jobTask = builder.Task("job", async context =>
         {
-            var checks = 0;
-            var load = new StoppedBody(_ => { });
-            var builder = new GraphBuilder();
-            var jobTask = builder.Task("job", async context =>
-            {
-                await load.Body(context);
-                await context.WaitUntilAsync(
-                    TimeSpan.FromSeconds(30),
-                    _ =>
-                    {
-                        checks++;
-                        return Task.FromResult(true);
-                    },
-                    "job 17 to finish");
-            });
-            using var stop = new CancellationTokenSource();
-            var reporter = new RecordingReporter();
+            await load.Body(context);
+            await context.WaitUntilAsync(
+                TimeSpan.FromSeconds(30),
+                _ =>
+                {
+                    checks++;
+                    return Task.FromResult(true);
+                },
+                "job 17 to finish");
+        });
+        var reporter = new RecordingReporter();
+        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        run.Pump();
 
-            var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] }, cancellationToken: stop.Token);
-            await load.Started;
-            await stop.CancelAsync();
-            var result = await run;
+        run.Stop();
+        var result = await run.Finish();
 
-            checks.ShouldBe(0);
-            result.Snapshot[jobTask.Path].Status.ShouldBe(NodeStatus.Cancelled);
-            reporter.Events.OfType<WaitingChanged>().ShouldBeEmpty();
-        }
+        checks.ShouldBe(0);
+        result.Snapshot[jobTask.Path].Status.ShouldBe(NodeStatus.Cancelled);
+        reporter.Events.OfType<WaitingChanged>().ShouldBeEmpty();
     }
 
     [Test]
     public async Task A_helper_let_go_mid_check_stops_waiting_before_it_is_cancelled_and_nothing_it_does_afterwards_shows()
     {
-        for (var repeat = 0; repeat < _repeats; repeat++)
+        var checking = false;
+        var checkResult = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var ended = false;
+        var builder = new GraphBuilder();
+        var jobTask = builder.Task("job", async context =>
         {
-            var checking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var checkResult = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var builder = new GraphBuilder();
-            var jobTask = builder.Task("job", async context =>
+            try
             {
-                try
-                {
-                    await context.WaitUntilAsync(
-                        TimeSpan.FromSeconds(30),
-                        _ =>
-                        {
-                            checking.TrySetResult();
-                            return checkResult.Task;
-                        },
-                        "job 17 to finish");
-                }
-                finally
-                {
-                    context.BeginWaiting("job 18 to finish").Dispose();
-                    ended.TrySetResult();
-                }
-            });
-            using var stop = new CancellationTokenSource();
-            var reporter = new RecordingReporter();
+                await context.WaitUntilAsync(
+                    TimeSpan.FromSeconds(30),
+                    _ =>
+                    {
+                        checking = true;
+                        return checkResult.Task;
+                    },
+                    "job 17 to finish");
+            }
+            finally
+            {
+                context.BeginWaiting("job 18 to finish").Dispose();
+                ended = true;
+            }
+        });
+        var reporter = new RecordingReporter();
+        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, GracePeriod = TimeSpan.Zero, Reporters = [reporter] });
+        run.Pump();
 
-            var run = Runner.RunAsync(
-                builder.Build(),
-                new RunOptions { Journal = Journal.None, GracePeriod = TimeSpan.Zero, Reporters = [reporter] },
-                cancellationToken: stop.Token);
-            await checking.Task;
-            await stop.CancelAsync();
-            var result = await run;
-            var source = await reporter.Source;
-            var events = reporter.Events.Count;
-            checkResult.SetResult(false);
-            await ended.Task;
+        checking.ShouldBeTrue();
+        run.Stop();
+        var result = await run.Finish();
+        var events = reporter.Events.Count;
+        checkResult.SetResult(false);
+        run.Pump();
 
-            reporter.Lines.Skip(4).ShouldBe(
-            [
-                "stop requested",
-                "grace period over",
-                "waited job",
-                "job: running -> cancelled",
-                "run ended: stopped",
-            ]);
-            reporter.Events.Count.ShouldBe(events);
-            source.Current[jobTask.Path].ShouldBe(result.Snapshot[jobTask.Path]);
-            source.Current[jobTask.Path].WaitingSince.ShouldBeNull();
-        }
+        ended.ShouldBeTrue();
+        reporter.Lines.Skip(4).ShouldBe(
+        [
+            "stop requested",
+            "grace period over",
+            "waited job",
+            "job: running -> cancelled",
+            "run ended: stopped",
+        ]);
+        reporter.Events.Count.ShouldBe(events);
+        run.Current[jobTask.Path].ShouldBe(result.Snapshot[jobTask.Path]);
+        run.Current[jobTask.Path].WaitingSince.ShouldBeNull();
     }
 
     [Test]
