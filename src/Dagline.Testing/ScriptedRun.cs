@@ -37,6 +37,12 @@ namespace Dagline.Testing;
 /// work completes, and a cancelled delay awaited that way resumes on the thread pool, so it leaves the pump too.
 /// </description></item>
 /// <item><description>
+/// A body that cancels a token source with <c>await source.CancelAsync()</c>, such as the run's own token to stop it, has the
+/// source's callbacks run on the thread pool, the run hearing of the stop among them, so they leave the pump and come back to it at
+/// a moment it cannot foresee. A body cancels with <see cref="CancellationTokenSource.Cancel()"/>, which runs them inline, on the
+/// pump.
+/// </description></item>
+/// <item><description>
 /// An <see cref="InstantClock"/> fires its timers on the thread pool as soon as they are made, so it cannot make a scripted run
 /// exact: a body that delays on it is followed only by <see cref="PumpUntil"/>.
 /// </description></item>

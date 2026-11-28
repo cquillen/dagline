@@ -307,6 +307,7 @@ What a scripted run can promise, and what it cannot:
 
 - Pumping until nothing is queued means the queues are empty, not that the run is waiting for the test.
 - A body is exact only when everything it awaits is completed by the test, by the scripted run's clock or by the run, such as a checkpoint save or a stop. Anything else, such as real I/O or `Task.Run`, comes back to the pump at a moment it cannot foresee, and needs `PumpUntil`, in real time. An await with `ConfigureAwait(false)` on a delay that a stop cancels resumes on the thread pool, and leaves the pump.
+- A body that cancels a token source with `await source.CancelAsync()`, such as the run's own token to stop it, has the source's callbacks run on the thread pool, the run hearing of the stop among them, so they leave the pump. A body cancels with `Cancel()`, which runs them inline, on the pump.
 - The instant clock fires its timers on the thread pool, so it cannot make a scripted run exact: a body that delays on it is followed only by `PumpUntil`.
 - A test must not block on a task whose continuation is queued to the scripted run, such as a body's: nothing runs it until the blocked thread pumps.
 
