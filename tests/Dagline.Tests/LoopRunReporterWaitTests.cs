@@ -272,17 +272,16 @@ public class LoopRunReporterWaitTests
     [Test]
     public async Task A_reporter_that_blocks_its_thread_inside_a_call_does_not_hold_the_result_past_the_reporter_wait()
     {
-        var clock = new FakeTimeProvider(_runStart);
         var builder = new GraphBuilder();
         builder.Task("prepare", _ => Task.CompletedTask);
         using var blocking = new BlockingReporter("prepare: ready -> running");
         var watching = new RecordingReporter();
-        var run = Runner.RunAsync(builder.Build(), Options(clock, blocking, watching));
-        await blocking.Blocked;
-        await watching.Ended;
 
-        await clock.AdvanceUntilAsync(run, _reporterWait);
-        var result = await run;
+        // On the real host, whose deliveries run on the thread pool, and on the system clock: a reporter that blocks its thread
+        // would block a scripted run's pump. The wait is short, so the run lets go of the blocked reporter in real time.
+        var result = await Runner.RunAsync(
+            builder.Build(),
+            new RunOptions { Journal = Journal.None, Reporters = [blocking, watching], ReporterWait = TimeSpan.FromMilliseconds(100) });
         var blockedToken = blocking.Tokens[^1];
         blocking.Release();
         await blocking.Returned;
