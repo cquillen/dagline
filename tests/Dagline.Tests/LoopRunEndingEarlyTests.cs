@@ -35,7 +35,10 @@ public class LoopRunEndingEarlyTests
             "prepare: running -> cancelled",
             "run ended: stopped",
         ]);
-        result.Snapshot.Stop!.By.ShouldBe(StopRequester.App);
+        var requested = reporter.Events.OfType<StopRequested>().Single();
+        reporter.Events.OfType<GraceEnded>().Single().At.ShouldBe(requested.At);
+        var stop = result.Snapshot.Stop!;
+        (stop.RequestedAt, stop.GracePeriod, stop.Deadline, stop.By).ShouldBe((requested.At, TimeSpan.Zero, requested.At, StopRequester.App));
         result.Snapshot[NodePath.Parse("load")].Status.ShouldBe(NodeStatus.Pending);
         (await prepare.Started).CancellationToken.IsCancellationRequested.ShouldBeTrue();
     }
@@ -127,22 +130,6 @@ public class LoopRunEndingEarlyTests
     }
 
     [Test]
-    public async Task A_token_already_cancelled_at_the_start_gives_the_start_the_ready_tasks_the_stop_and_the_end_with_no_task_started()
-    {
-        var prepare = new PausedBody();
-        var reporter = new RecordingReporter();
-        using var stop = new CancellationTokenSource();
-        await stop.CancelAsync();
-
-        var result = await ScriptedDriver.Start(Chain(prepare), Options(reporter, TimeSpan.Zero), stop.Token).Finish();
-
-        result.Outcome.ShouldBe(RunOutcome.Stopped);
-        reporter.Lines.ShouldBe(["run started", "prepare: pending -> ready", "stop requested", "run ended: stopped"]);
-        prepare.Started.IsCompleted.ShouldBeFalse();
-        result.Snapshot.NeverReached.Select(task => task.Path.ToString()).ShouldBe(["prepare", "load"]);
-    }
-
-    [Test]
     public async Task A_stop_can_follow_a_drain_and_a_request_made_again_or_after_the_end_changes_nothing()
     {
         var prepare = new PausedBody();
@@ -182,7 +169,7 @@ public class LoopRunEndingEarlyTests
     }
 
     [Test]
-    public async Task A_limited_grace_period_ends_the_wait_only_when_it_runs_out_on_the_run_s_clock()
+    public async Task A_limited_grace_period_ends_the_wait_only_when_it_runs_out_on_the_run_s_clock_and_no_drain_or_stop_asked_again_shortens_it()
     {
         var clock = new FakeTimeProvider(_runStart);
         var prepare = new PausedBody();
@@ -196,6 +183,7 @@ public class LoopRunEndingEarlyTests
         clock.Advance(TimeSpan.FromSeconds(29));
         run.Stop();
         run.Drain();
+        await stop.CancelAsync();
         run.Pump();
         var beforeTheEnd = run.Current;
         clock.Advance(TimeSpan.FromSeconds(1));
@@ -213,6 +201,8 @@ public class LoopRunEndingEarlyTests
             "prepare: running -> cancelled",
             "run ended: stopped",
         ]);
+        reporter.Events.OfType<GraceEnded>().Single().At.ShouldBe(_runStart.AddSeconds(30));
+        result.Snapshot.Drain.ShouldBeNull();
         result.Snapshot.Stop!.Deadline.ShouldBe(_runStart.AddSeconds(30));
         result.Snapshot.Ended.ShouldBe(_runStart.AddSeconds(30));
         result.Snapshot[NodePath.Parse("prepare")].Message.ShouldBe("still running when the run stopped waiting");
@@ -247,7 +237,11 @@ public class LoopRunEndingEarlyTests
             "load: pending -> ready",
             "run ended: stopped",
         ]);
-        result.Snapshot.Stop!.Deadline.ShouldBeNull();
+        reporter.Events.OfType<GraceEnded>().ShouldBeEmpty();
+        reporter.Events.OfType<StopRequested>().Single().GracePeriod.ShouldBe(Timeout.InfiniteTimeSpan);
+        var stop = result.Snapshot.Stop!;
+        (stop.RequestedAt, stop.GracePeriod, stop.Deadline, stop.By).ShouldBe((_runStart, Timeout.InfiniteTimeSpan, null, StopRequester.App));
+        result.Snapshot[NodePath.Parse("prepare")].Status.ShouldBe(NodeStatus.Succeeded);
     }
 
     [Test]

@@ -4,36 +4,37 @@ namespace Dagline.Tests;
 
 public class MaxRunningTasksTests
 {
-    private const int _repeats = 50;
-
     [Test]
     public async Task The_number_of_task_bodies_running_at_once_never_exceeds_the_max_running_tasks()
     {
         const int maxRunningTasks = 3;
-
-        for (var repeat = 0; repeat < _repeats; repeat++)
+        var bodies = Enumerable.Range(0, 20).Select(_ => new PausedBody()).ToList();
+        var builder = new GraphBuilder();
+        for (var shard = 1; shard <= 20; shard++)
         {
-            var bodies = new OverlappingBodies(expected: maxRunningTasks);
-            var builder = new GraphBuilder();
-            for (var shard = 1; shard <= 20; shard++)
-            {
-                builder.Task($"shard-{shard}", bodies.Body);
-            }
-
-            var reporter = new RecordingReporter();
-
-            var result = await Runner.RunAsync(
-                builder.Build(),
-                new RunOptions { Journal = Journal.None, MaxRunningTasks = maxRunningTasks, Reporters = [reporter] });
-
-            result.Outcome.ShouldBe(RunOutcome.Complete);
-            bodies.Highest.ShouldBe(maxRunningTasks);
-
-            // A body the run should not have started can begin after the others have left, and then it is not counted above.
-            // The snapshot handed with its start counts it whenever its body gets a thread.
-            reporter.Snapshots.Max(snapshot => snapshot.Counts[NodeStatus.Running]).ShouldBe(maxRunningTasks);
-            reporter.Snapshots.Max(snapshot => snapshot.RunningTasks.InUse).ShouldBe(maxRunningTasks);
+            builder.Task($"shard-{shard}", bodies[shard - 1].Body);
         }
+
+        var reporter = new RecordingReporter();
+        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, MaxRunningTasks = maxRunningTasks, Reporters = [reporter] });
+        run.Pump();
+
+        // Each body ends in turn, in declaration order, and each end lets exactly the next ready task start.
+        for (var ended = 0; ended < bodies.Count; ended++)
+        {
+            var running = Math.Min(maxRunningTasks, bodies.Count - ended);
+            bodies.Select(body => body.Started.IsCompleted).ShouldBe(
+                Enumerable.Range(0, bodies.Count).Select(index => index < ended + running));
+            run.Current.RunningTasks.InUse.ShouldBe(running);
+            bodies[ended].Release();
+            run.Pump();
+        }
+
+        var result = await run.Finish();
+
+        result.Outcome.ShouldBe(RunOutcome.Complete);
+        reporter.Snapshots.Max(snapshot => snapshot.Counts[NodeStatus.Running]).ShouldBe(maxRunningTasks);
+        reporter.Snapshots.Max(snapshot => snapshot.RunningTasks.InUse).ShouldBe(maxRunningTasks);
     }
 
     [Test]

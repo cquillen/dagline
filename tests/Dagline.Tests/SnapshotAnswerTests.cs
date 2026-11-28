@@ -5,7 +5,6 @@ namespace Dagline.Tests;
 
 public class SnapshotAnswerTests
 {
-    private const int _repeats = 50;
     private static readonly DateTimeOffset _runStart = new(2026, 11, 11, 4, 12, 0, TimeSpan.Zero);
 
     [Test]
@@ -152,23 +151,21 @@ public class SnapshotAnswerTests
     [Test]
     public async Task The_facts_of_a_stop_the_app_asked_for_say_the_app_asked()
     {
-        for (var repeat = 0; repeat < _repeats; repeat++)
+        using var stop = new CancellationTokenSource();
+        var builder = new GraphBuilder();
+        builder.Task("load", async context =>
         {
-            using var stop = new CancellationTokenSource();
-            var builder = new GraphBuilder();
-            builder.Task("load", async context =>
-            {
-                await stop.CancelAsync();
-                await Task.Delay(Timeout.InfiniteTimeSpan, context.CancellationToken);
-            });
-            var reporter = new RecordingReporter();
+            // Cancel, not CancelAsync: its callbacks, the run's among them, run here on the pump and not on the thread pool.
+            stop.Cancel();
+            await Task.Delay(Timeout.InfiniteTimeSpan, context.CancellationToken);
+        });
+        var reporter = new RecordingReporter();
 
-            var result = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] }, cancellationToken: stop.Token);
+        var result = await ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] }, stop.Token).Finish();
 
-            var requested = reporter.Events.ToList().FindIndex(runEvent => runEvent is StopRequested);
-            reporter.Snapshots[requested].Stop!.By.ShouldBe(StopRequester.App);
-            result.Snapshot.Stop!.By.ShouldBe(StopRequester.App);
-        }
+        var requested = reporter.Events.ToList().FindIndex(runEvent => runEvent is StopRequested);
+        reporter.Snapshots[requested].Stop!.By.ShouldBe(StopRequester.App);
+        result.Snapshot.Stop!.By.ShouldBe(StopRequester.App);
     }
 
     [Test]
