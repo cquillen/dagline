@@ -58,8 +58,9 @@ public sealed class Run : ISnapshotSource
     /// It faults only when the run itself breaks: a fault in Dagline, or app code the run calls that broke it, such as a
     /// <see cref="RunOptions.TimeProvider"/> that throws as the run reads the time. It then faults with that exception, and the run
     /// lets go of its journal, so that a later run can continue it, but does not stop its tasks: their cancellation token is not
-    /// signalled, a body still running goes on until it ends of itself, nothing it reports from then on changes anything, and a
-    /// checkpoint save it makes is refused. The reporters' tokens are not cancelled either.
+    /// signalled, a body still running goes on until it ends of itself, nothing it reports from then on is applied, though its
+    /// progress may still show on a read of <see cref="Current"/>, and a checkpoint save it makes is refused. The reporters' tokens
+    /// are not cancelled either.
     /// </para>
     /// </remarks>
     public Task<RunResult> Result { get; }
