@@ -196,7 +196,7 @@ public class TaskReportTests
     }
 
     [Test]
-    public async Task The_snapshot_handed_with_an_event_shows_each_running_tasks_progress_as_it_is_when_the_event_is_published()
+    public async Task The_snapshot_handed_with_an_event_shows_each_running_tasks_progress_as_sampled_for_the_step_its_event_is_published_in()
     {
         var load = new PausedBody();
         var verify = new PausedBody();
