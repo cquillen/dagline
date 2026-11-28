@@ -290,7 +290,7 @@ public class LoopRunReporterWaitTests
 
         var error = result.ReporterErrors.ShouldHaveSingleItem();
         error.Reporter.ShouldBeSameAs(blocking);
-        EventLine.Describe(error.Event).ShouldBe("prepare: ready -> running");
+        EventLine.Describe(error.Event.ShouldNotBeNull()).ShouldBe("prepare: ready -> running");
         error.Exception.ShouldBeAssignableTo<OperationCanceledException>();
         blockedToken.IsCancellationRequested.ShouldBeTrue();
     }
