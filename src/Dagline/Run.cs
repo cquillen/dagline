@@ -77,9 +77,6 @@ public sealed class Run : ISnapshotSource
     /// </remarks>
     public void Stop() => _loop.Stop(StopRequester.App);
 
-    /// <summary>The run's inbox, which a test reads to see that a loop that faulted has closed it.</summary>
-    internal Inbox Inbox => _loop.Inbox;
-
     /// <summary>
     /// Starts a run of <paramref name="graph"/> with <paramref name="host"/> to run its loop, its bodies and its reporters. It is
     /// for <c>Dagline.Testing</c>, whose scripted run passes a host that a test pumps: an app calls <see cref="Runner.Start"/>,

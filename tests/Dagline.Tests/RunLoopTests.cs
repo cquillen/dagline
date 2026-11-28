@@ -279,16 +279,25 @@ public class RunLoopTests
     }
 
     [Test]
-    public async Task A_fault_inside_the_loop_faults_the_result_and_closes_the_inbox()
+    public async Task A_fault_inside_the_loop_faults_the_result_and_refuses_at_once_a_checkpoint_save_made_afterwards()
     {
         var clock = new CountingClock { FailAtRead = 2 };
-        var run = ScriptedDriver.Start(Chain(), new RunOptions { Journal = Journal.None, TimeProvider = clock });
+        var export = new PausedBody();
+        var builder = new GraphBuilder();
+        builder.Task("export", export.Body);
+        var run = ScriptedDriver.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock });
+        run.Pump();
+        var context = await export.Started;
 
+        // The stop is the second input the loop takes, and its read of the clock throws.
+        run.Stop();
         run.Pump();
 
         var fault = await Should.ThrowAsync<InvalidOperationException>(run.Result);
         fault.Message.ShouldBe(CountingClock.Failure);
-        run.InboxIsClosed.ShouldBeTrue();
+        var afterTheFault = context.SaveCheckpointAsync("job-17");
+        afterTheFault.IsCompleted.ShouldBeTrue();
+        (await Should.ThrowAsync<InvalidOperationException>(afterTheFault)).Message.ShouldContain("the run has ended");
     }
 
     [Test]

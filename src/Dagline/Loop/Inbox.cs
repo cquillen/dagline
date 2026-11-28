@@ -19,9 +19,6 @@ internal sealed class Inbox(IRunHost host)
     private Action? _waiting;
     private volatile bool _closed;
 
-    /// <summary>Whether the loop has gone, so that nothing reads the inbox any more.</summary>
-    public bool IsClosed => _closed;
-
     /// <summary>Queues an input for the loop, and wakes the loop through the host if it is waiting.</summary>
     public void Post(Input input)
     {
