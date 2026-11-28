@@ -253,6 +253,9 @@ internal sealed class StepCore
             case InputKind.FailureReported:
                 Report(input.Task!, InstanceOf(input.Task!).Fail(input.Failed.Message, input.Failed.Lines));
                 break;
+            case InputKind.CountsBeyondKeptChanged:
+                CountsBeyondKeptChanged(input.Task!);
+                break;
             case InputKind.CheckpointSave:
                 SaveCheckpoint(input.Task!, input.Save);
                 break;
@@ -401,7 +404,7 @@ internal sealed class StepCore
 
         var sample = Samples[task];
         instance.TakeProgress(sample.Freeze());
-        instance.TakeCountsBeyondKept(sample.WarningsBeyondKept, sample.DetailBeyondKept);
+        instance.TakeCountsBeyondKept(sample.TakeCountsBeyondKept());
         _running.Remove(task.Position);
     }
 
@@ -413,12 +416,22 @@ internal sealed class StepCore
     {
         foreach (var position in _running)
         {
-            var sample = Samples[position];
-            var instance = _instances[position]!;
-            if (instance.TakeCountsBeyondKept(sample.WarningsBeyondKept, sample.DetailBeyondKept))
+            if (_instances[position]!.TakeCountsBeyondKept(Samples[position].TakeCountsBeyondKept()))
             {
                 Apply(_graph.TaskAt(position), new TaskChange(Task: null, Event: null));
             }
+        }
+    }
+
+    /// <summary>
+    /// A running task has counted beyond the kept since its counts were last taken: the current snapshot is marked out of date, and
+    /// the loop's rebuild of it, once the inbox is empty, takes the counts. A task that is not running gives nothing.
+    /// </summary>
+    private void CountsBeyondKeptChanged(BuiltTask task)
+    {
+        if (InstanceOf(task).Status is NodeStatus.Running)
+        {
+            _effects.Add(Effect.MarkCurrentOutOfDate);
         }
     }
 

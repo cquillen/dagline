@@ -259,6 +259,35 @@ public class StepCoreEffectTests
     }
 
     [Test]
+    public void The_first_count_beyond_the_kept_since_a_take_asks_once_to_mark_the_current_snapshot_out_of_date_with_no_time()
+    {
+        var (graph, prepare, _) = Chain();
+        var core = new StepCore(graph, Settings(graph), journal: null, new UnreadSource());
+        Described(core, core.Apply(Input.Start, _now));
+        var sample = core.Samples[prepare];
+        for (var entity = 1; entity <= TaskSample.Kept; entity++)
+        {
+            sample.KeepWarning(out _).ShouldBeTrue();
+            Described(core, core.Apply(Input.WarningKept(prepare, $"entity {entity} has no region"), _now));
+        }
+
+        sample.KeepWarning(out var first).ShouldBeFalse();
+        sample.KeepWarning(out var second).ShouldBeFalse();
+        var changed = Input.CountsBeyondKeptChanged(prepare);
+        var effects = Described(core, core.Apply(changed, _now));
+        var rebuilt = core.TakeSnapshot()[prepare.Path];
+        sample.KeepDetail(TaskSample.Kept + 1, out var afterTheTake).ShouldBe(TaskSample.Kept);
+
+        (first, second, afterTheTake).ShouldBe((true, false, true));
+        changed.IsTimed.ShouldBeFalse();
+        effects.ShouldBe(["mark the current snapshot out of date"]);
+        rebuilt.WarningsOmitted.ShouldBe(2);
+        rebuilt.WarningCount.ShouldBe(TaskSample.Kept + 2);
+        core.Apply(Input.BodyEnded(prepare, TaskOutcome.Succeeded), _now);
+        core.Apply(changed, _now).ShouldBeEmpty();
+    }
+
+    [Test]
     public void A_stop_signals_the_tasks_and_starts_the_grace_period_before_the_stop_is_published()
     {
         var (graph, _, _) = Chain();

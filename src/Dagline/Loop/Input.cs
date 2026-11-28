@@ -28,6 +28,13 @@ internal enum InputKind
     FailureReported,
 
     /// <summary>
+    /// A task counted a warning or a detail line beyond the kept, the first since the loop last took its counts: the counts are on
+    /// its sample, and this only has the current snapshot show them. Never an event, so it carries no time. The core ignores it
+    /// for a task that is not running, whose counts were taken as it settled.
+    /// </summary>
+    CountsBeyondKeptChanged,
+
+    /// <summary>
     /// The result of the write the last <see cref="EffectKind.Record"/> asked for. The loop gives it to the core next, ahead of
     /// anything in the inbox, and never posts it.
     /// </summary>
@@ -113,6 +120,8 @@ internal readonly record struct Input(InputKind Kind, BuiltTask? Task = null, ob
     public static Input FailureReported(BuiltTask task, string message, string[] lines)
         => new(InputKind.FailureReported, task, new ReportedFailure(message, lines));
 
+    public static Input CountsBeyondKeptChanged(BuiltTask task) => new(InputKind.CountsBeyondKeptChanged, task);
+
     public static Input SaveCheckpoint(BuiltTask task, CheckpointSave save) => new(InputKind.CheckpointSave, task, save);
 
     /// <summary>The result of a write: <paramref name="failure"/> is what it threw, or <see langword="null"/> when it landed.</summary>
@@ -124,10 +133,12 @@ internal readonly record struct Input(InputKind Kind, BuiltTask? Task = null, ob
     public Exception? Failure => (Exception?)Payload;
 
     /// <summary>
-    /// Whether the loop reads the run's clock as it takes the input. A report that is never an event, the message, detail lines
-    /// and a reported failure, carries no time, so a task that reports them often leaves the clock alone.
+    /// Whether the loop reads the run's clock as it takes the input. A report that is never an event, the message, detail lines,
+    /// a reported failure and a change of the counts beyond the kept, carries no time, so a task that reports them often leaves the
+    /// clock alone.
     /// </summary>
-    public bool IsTimed => Kind is not (InputKind.MessageSet or InputKind.DetailKept or InputKind.FailureReported);
+    public bool IsTimed
+        => Kind is not (InputKind.MessageSet or InputKind.DetailKept or InputKind.FailureReported or InputKind.CountsBeyondKeptChanged);
 
     /// <summary>The text a task reported, for a report that carries one.</summary>
     public string? Text => (string?)Payload;

@@ -24,26 +24,36 @@ internal sealed class LoopTaskRun(Inbox inbox, TaskSamples samples, Graph graph,
     /// <summary>Overwrites the count on the task's sample: progress is never posted.</summary>
     public void SetCount(BuiltTask task, long current, long? total) => samples[task].SetCount(current, total);
 
-    /// <summary>Posts a warning that is kept; one beyond the kept is only counted on the task's sample.</summary>
+    /// <summary>
+    /// Posts a warning that is kept; one beyond the kept is only counted on the task's sample, and the first counted since the loop
+    /// last took the counts posts that they changed.
+    /// </summary>
     public void Warn(BuiltTask task, string warning)
     {
-        if (samples[task].KeepWarning())
+        if (samples[task].KeepWarning(out var countsChanged))
         {
             inbox.Post(Input.WarningKept(task, warning));
         }
+
+        PostIfChanged(task, countsChanged);
     }
 
     /// <summary>Posts the message of a task's outcome.</summary>
     public void SetMessage(BuiltTask task, string message) => inbox.Post(Input.MessageSet(task, message));
 
-    /// <summary>Posts the detail lines that are kept; those beyond the kept are only counted on the task's sample.</summary>
+    /// <summary>
+    /// Posts the detail lines that are kept; those beyond the kept are only counted on the task's sample, and the first counted
+    /// since the loop last took the counts posts, after the kept, that they changed.
+    /// </summary>
     public void AddDetail(BuiltTask task, IEnumerable<string> texts)
     {
-        var kept = KeptLines(task, texts);
+        var kept = KeptLines(task, texts, out var countsChanged);
         if (kept.Length > 0)
         {
             inbox.Post(Input.DetailKept(task, kept));
         }
+
+        PostIfChanged(task, countsChanged);
     }
 
     /// <summary>
@@ -51,7 +61,10 @@ internal sealed class LoopTaskRun(Inbox inbox, TaskSamples samples, Graph graph,
     /// failure, however its body ends. The task's detail lines and its failure's share one limit, counted on its sample.
     /// </summary>
     public void Fail(BuiltTask task, string message, IEnumerable<string> detail)
-        => inbox.Post(Input.FailureReported(task, message, KeptLines(task, detail)));
+    {
+        inbox.Post(Input.FailureReported(task, message, KeptLines(task, detail, out var countsChanged)));
+        PostIfChanged(task, countsChanged);
+    }
 
     /// <summary>
     /// Posts the opening of a waiting scope, always: only the core knows whether the task is still running, and it ignores the
@@ -81,10 +94,19 @@ internal sealed class LoopTaskRun(Inbox inbox, TaskSamples samples, Graph graph,
         => source.Published.Nodes[graph.DependencyPositionOf(task, dependency)].Status;
 
     /// <summary>The lines of <paramref name="texts"/>, one for each line break, as far as the task's sample keeps them.</summary>
-    private string[] KeptLines(BuiltTask task, IEnumerable<string> texts)
+    private string[] KeptLines(BuiltTask task, IEnumerable<string> texts, out bool countsChanged)
     {
         string[] lines = [.. texts.SelectMany(LineBreaks.Lines)];
-        var kept = samples[task].KeepDetail(lines.Length);
+        var kept = samples[task].KeepDetail(lines.Length, out countsChanged);
         return kept == lines.Length ? lines : lines[..kept];
+    }
+
+    /// <summary>Posts that the task's counts beyond the kept changed, when its sample asked for it.</summary>
+    private void PostIfChanged(BuiltTask task, bool countsChanged)
+    {
+        if (countsChanged)
+        {
+            inbox.Post(Input.CountsBeyondKeptChanged(task));
+        }
     }
 }

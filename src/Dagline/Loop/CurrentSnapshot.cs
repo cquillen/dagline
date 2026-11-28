@@ -15,7 +15,9 @@ namespace Dagline;
 /// <para>
 /// Progress is a sample, never posted to the run (ADR 0015), so a read lays the progress of each task running in the published
 /// snapshot over it, as sampled at the read: progress shows on the next read. Nothing else is laid over it, a task's counts beyond
-/// the kept included, which only the loop applies, so that a task's warning count and its group's always agree. A read that finds
+/// the kept included, which only the loop applies, so that a task's warning count and its group's always agree. The first count
+/// beyond the kept since the loop last took a task's counts posts one input, which has the loop publish the run afresh once its
+/// inbox is empty, so a task that counts and then reports nothing more still shows its counts here. A read that finds
 /// no progress changed since the last read of the same published snapshot gives the same snapshot as that read.
 /// </para>
 /// </remarks>

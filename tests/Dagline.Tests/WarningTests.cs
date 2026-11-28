@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -156,5 +157,44 @@ public class WarningTests
         result.Snapshot.WithWarnings.Select(task => task.Path).ShouldBe([load.Path, publish.Path]);
         result.Snapshot.WithWarnings[0].ShouldBeSameAs(result.Snapshot[load.Path]);
         result.Snapshot.WithWarnings[1].ShouldBeSameAs(result.Snapshot[publish.Path]);
+    }
+
+    [Test]
+    public void A_warning_beyond_the_kept_shows_as_omitted_in_the_current_snapshot_with_nothing_else_reported_and_agrees_with_its_group()
+    {
+        var more = new TaskCompletionSource();
+        var ends = new TaskCompletionSource();
+        var builder = new GraphBuilder();
+        var shard = builder.Group("shard-1");
+        var load = shard.Task("load", async context =>
+        {
+            for (var entity = 1; entity <= 100; entity++)
+            {
+                context.AddWarning($"entity {entity} has no region");
+            }
+
+            await more.Task;
+            for (var entity = 101; entity <= 103; entity++)
+            {
+                context.AddWarning($"entity {entity} has no region");
+            }
+
+            await ends.Task;
+        });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None });
+        run.Pump();
+        run.Run.Current[load.Path].Warnings.Count.ShouldBe(100);
+
+        more.SetResult();
+        run.Pump();
+
+        var current = run.Run.Current;
+        current[load.Path].Status.ShouldBe(NodeStatus.Running);
+        current[load.Path].WarningsOmitted.ShouldBe(3);
+        current[load.Path].WarningCount.ShouldBe(103);
+        current[shard.Path].WarningCount.ShouldBe(103);
+        current.WarningCount.ShouldBe(103);
+        ends.SetResult();
+        run.Finish(TimeSpan.Zero).Snapshot[load.Path].WarningsOmitted.ShouldBe(3);
     }
 }

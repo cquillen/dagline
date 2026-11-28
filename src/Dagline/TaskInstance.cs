@@ -186,8 +186,9 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     /// counted here too, as the task settles.
     /// </summary>
     /// <returns>Whether either count changed what the task holds.</returns>
-    public bool TakeCountsBeyondKept(int warnings, int detail)
+    public bool TakeCountsBeyondKept(CountsBeyondKept counts)
     {
+        var (warnings, detail) = counts;
         var changed = false;
         if (_warnings.Count >= TaskSample.Kept && warnings != _warningsBeyondKeptTaken)
         {
