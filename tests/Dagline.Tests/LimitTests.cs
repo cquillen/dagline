@@ -184,7 +184,7 @@ public class LimitTests
         load.Release();
         var result = await run.Finish();
 
-        // Had merge taken its slot of database while it waited for files, load could not have started in the first step.
+        // Export has given its slot of files back, and merge, waiting for database, holds none of it.
         result.Outcome.ShouldBe(RunOutcome.Complete);
         databaseFull[merge.Path].Status.ShouldBe(NodeStatus.Ready);
         (databaseFull.Limits["database"].InUse, databaseFull.Limits["files"].InUse).ShouldBe((1, 0));
