@@ -100,7 +100,7 @@ public class LimitTests
     [Arguments("files")]
     public async Task A_task_holds_its_own_limits_and_those_of_every_group_that_holds_it(string fullLimit)
     {
-        // Not repeated: the two tasks share a limit of size 1, so one body runs at a time and the events can come in one order only.
+        // The two tasks share a limit of size 1, so one body runs at a time and the events can come in one order only.
         var builder = new GraphBuilder();
         builder.Task("holder", _ => Task.CompletedTask).Limit(fullLimit);
         builder.Group("shard-1").Limit("network")
@@ -207,7 +207,7 @@ public class LimitTests
     [Test]
     public async Task A_ready_task_whose_limit_is_full_is_passed_over_and_a_task_behind_it_starts()
     {
-        // Not repeated: every body is paused and the test releases one at a time, so the events asserted can come in one order only.
+        // Every body is paused and the test releases one at a time, so the events asserted can come in one order only.
         var firstLoad = new PausedBody();
         var secondLoad = new PausedBody();
         var publish = new PausedBody();
