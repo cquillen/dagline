@@ -78,7 +78,6 @@ public sealed class TaskHarness : IAsyncDisposable
     private string? _directory;
     private string? _journalId;
     private bool _disposed;
-    private bool _bodyIsRunning;
 
     private TaskHarness(TaskBody body, TimeProvider? timeProvider, string checkpoint)
     {
@@ -300,7 +299,6 @@ public sealed class TaskHarness : IAsyncDisposable
     // consumer's body off the pump.
     private async Task RunBodyAsync(TaskContext context)
     {
-        Volatile.Write(ref _bodyIsRunning, true);
         try
         {
             // Saving the seed is the one way to hand a checkpoint to a task on a new journal through the public API. It takes no
@@ -315,19 +313,12 @@ public sealed class TaskHarness : IAsyncDisposable
         finally
         {
             _checkpoint = context.Checkpoint;
-            Volatile.Write(ref _bodyIsRunning, false);
         }
     }
 
-    // The default clock's guard refuses only a timer made while the body runs, as an instant clock's refuses the body's delays: the
-    // run's own timer for the reporter wait, made once the body has ended, is never refused, so the run always ends.
-    private void RefuseTimersPastTheGuard()
-    {
-        if (Volatile.Read(ref _bodyIsRunning))
-        {
-            _defaultGuard.ThrowIfPast(_defaultClock.Elapsed);
-        }
-    }
+    // The default clock's guard refuses every timer past it. Only the body makes one: the harness's run has no limit on its grace
+    // period or its reporter wait, so the run makes no timer of its own, and always ends.
+    private void RefuseTimersPastTheGuard() => _defaultGuard.ThrowIfPast(_defaultClock.Elapsed);
 
     private static string CreateDirectory() => Directory.CreateTempSubdirectory("dagline-harness-").FullName;
 
