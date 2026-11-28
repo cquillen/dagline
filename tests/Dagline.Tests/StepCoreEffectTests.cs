@@ -286,11 +286,12 @@ public class StepCoreEffectTests
     private static List<string> Described(StepCore core, IReadOnlyList<Effect> effects)
     {
         List<string> described = [];
+        Snapshot? last = null;
         foreach (var effect in effects)
         {
             if (effect.Kind is EffectKind.Publish)
             {
-                core.SnapshotAfter(effect.Change);
+                last = core.SnapshotAfter(effect.Change);
             }
 
             described.Add(effect.Kind switch
@@ -302,7 +303,7 @@ public class StepCoreEffectTests
                 EffectKind.CloseJournal => "close the journal",
                 EffectKind.SignalTheTasks => "signal the tasks",
                 EffectKind.StartGracePeriod => "start the grace period",
-                EffectKind.EndRun => $"end the run: {effect.Outcome.ToString().ToLowerInvariant()}",
+                EffectKind.EndRun => $"end the run: {last!.Outcome.ToString()!.ToLowerInvariant()}",
                 EffectKind.MarkCurrentOutOfDate => "mark the current snapshot out of date",
                 _ => effect.Kind.ToString(),
             });

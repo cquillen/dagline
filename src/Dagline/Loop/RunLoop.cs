@@ -39,7 +39,6 @@ internal sealed class RunLoop
     private readonly TimeSpan _gracePeriod;
     private readonly TimeSpan _reporterWait;
 
-    private RunOutcome? _outcome;
     private Exception? _journalError;
 
     // The last save the loop took: the only one that can still be waiting for its answer, since the core answers a save in the
@@ -166,7 +165,8 @@ internal sealed class RunLoop
 
             Inbox.Close();
             _reporterWaitTimer?.Dispose();
-            _result.TrySetResult(new RunResult(_outcome!.Value, Source.Current, _delivery.Errors, _journalError));
+            var ended = Source.Current;
+            _result.TrySetResult(new RunResult(ended.Outcome!.Value, ended, _delivery.Errors, _journalError));
         }
         catch (Exception fault)
         {
@@ -214,7 +214,7 @@ internal sealed class RunLoop
                     StartGracePeriod();
                     break;
                 case EffectKind.EndRun:
-                    End(effect.Outcome, effect.JournalError);
+                    End(effect.JournalError);
                     break;
                 case EffectKind.MarkCurrentOutOfDate:
                     _currentIsOutOfDate = true;
@@ -354,9 +354,8 @@ internal sealed class RunLoop
     /// wait, which starts now, on the run's clock, the event that says the run ended being queued. Its running out is an input too.
     /// With nothing to wait for, no timer is made, so a run with no busy reporter asks nothing more of its clock.
     /// </summary>
-    private void End(RunOutcome outcome, Exception? journalError)
+    private void End(Exception? journalError)
     {
-        _outcome = outcome;
         _journalError = journalError;
         LetGoOfTheTokenAndTheTimer();
         var nothingToWaitFor = _delivery.Complete(() => Inbox.Post(Input.ReportersDone));

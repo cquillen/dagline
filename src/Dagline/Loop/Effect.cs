@@ -32,8 +32,8 @@ internal enum EffectKind
     StartGracePeriod,
 
     /// <summary>
-    /// The run has ended with a run outcome, and with the failure of a write if one failed: the loop waits for its reporters, then
-    /// returns its result.
+    /// The run has ended, with the failure of a write if one failed: the loop waits for its reporters, then returns its result,
+    /// whose outcome is the one on the snapshot of the run's end, published just before.
     /// </summary>
     EndRun,
 
@@ -61,7 +61,6 @@ internal enum EffectKind
 /// <param name="Task">The task whose body to start, for <see cref="EffectKind.StartBody"/>, or whose save to answer.</param>
 /// <param name="Entries">The entries to write, for <see cref="EffectKind.Record"/>.</param>
 /// <param name="Flush">Whether the entries are flushed to the disk, for <see cref="EffectKind.Record"/>.</param>
-/// <param name="Outcome">The run outcome, for <see cref="EffectKind.EndRun"/>.</param>
 /// <param name="Save">The save to answer, for <see cref="EffectKind.AnswerSave"/>.</param>
 /// <param name="Refusal">What refuses the save, for <see cref="EffectKind.AnswerSave"/>: <see langword="null"/> when it is made.</param>
 /// <param name="JournalError">
@@ -76,7 +75,6 @@ internal readonly record struct Effect(
     BuiltTask? Task = null,
     IReadOnlyList<JournalEntry>? Entries = null,
     JournalFlush Flush = JournalFlush.None,
-    RunOutcome Outcome = default,
     CheckpointSave? Save = null,
     Exception? Refusal = null,
     Exception? JournalError = null)
@@ -94,8 +92,7 @@ internal readonly record struct Effect(
 
     public static Effect StartBody(BuiltTask task) => new(EffectKind.StartBody, Task: task);
 
-    public static Effect EndRun(RunOutcome outcome, Exception? journalError)
-        => new(EffectKind.EndRun, Outcome: outcome, JournalError: journalError);
+    public static Effect EndRun(Exception? journalError) => new(EffectKind.EndRun, JournalError: journalError);
 
     public static Effect SaveMade(BuiltTask task, CheckpointSave save) => new(EffectKind.AnswerSave, Task: task, Save: save);
 

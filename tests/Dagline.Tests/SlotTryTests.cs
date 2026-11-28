@@ -79,13 +79,10 @@ public class SlotTryTests
                 switch (effect.Kind)
                 {
                     case EffectKind.Publish:
-                        core.SnapshotAfter(effect.Change);
+                        outcome = core.SnapshotAfter(effect.Change).Outcome;
                         break;
                     case EffectKind.StartBody:
                         running.Enqueue(effect.Task!);
-                        break;
-                    case EffectKind.EndRun:
-                        outcome = effect.Outcome;
                         break;
                 }
             }

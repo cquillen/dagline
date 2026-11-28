@@ -45,11 +45,9 @@ internal sealed class StepCore
         Save,
     }
 
-    // Where the run is in its life: the one answer to "may anything start?" and "has the run ended?". The snapshot's milestones
-    // say the same to readers, and are set beside it.
+    // Where the run is in its life, as its milestones say: the one answer to "may anything start?" and "has the run ended?".
     private enum Life
     {
-        NotStarted,
         Running,
         Draining,
         Stopping,
@@ -92,15 +90,14 @@ internal sealed class StepCore
     private (BuiltTask Task, CheckpointSave Save)? _saving;
 
     private AfterWrite _afterWrite;
-    private Life _life;
 
     // The file system's failure of the first write that failed: from then on nothing is written, and nothing starts.
     private Exception? _writeFailure;
-
-    // The outcome the run ends with: unrecorded when a write failed before the run ended, and otherwise the one reached by the rule.
-    private RunOutcome _reached;
     private bool _stoppedBeforeTheStart;
     private DateTimeOffset _now;
+
+    // The run's life, which readers see on the snapshot. Its outcome is unrecorded when a write failed before the run ended, and
+    // otherwise the one reached by the rule.
     private RunMilestones _milestones = new(Started: default, Drain: null, Stop: null, Ended: null, Outcome: null);
 
     /// <param name="graph">The graph the run runs.</param>
@@ -174,12 +171,21 @@ internal sealed class StepCore
     /// <summary>How many times the run has tried to take the slots of a ready task so far, as <see cref="Slots.Tries"/> counts them.</summary>
     public int SlotTries => _slots.Tries;
 
-    private bool HasEnded => _life is Life.Ended;
+    // Nothing reads it before the start is applied, the first input of every run.
+    private Life LifeNow => _milestones switch
+    {
+        { Ended: not null } => Life.Ended,
+        { Stop: not null } => Life.Stopping,
+        { Drain: not null } => Life.Draining,
+        _ => Life.Running,
+    };
 
-    private bool HasStopped => _life is Life.Stopping;
+    private bool HasEnded => LifeNow is Life.Ended;
+
+    private bool HasStopped => LifeNow is Life.Stopping;
 
     // A drain or a stop: either one starts nothing more, ends the run once nothing is running, and makes its outcome stopped.
-    private bool IsEndingEarly => _life is Life.Draining or Life.Stopping;
+    private bool IsEndingEarly => LifeNow is Life.Draining or Life.Stopping;
 
     private bool NothingIsRunning => _rollUp.InRun(NodeStatus.Running) == 0;
 
@@ -274,7 +280,6 @@ internal sealed class StepCore
     /// </summary>
     private void Start(bool stopped)
     {
-        _life = Life.Running;
         _stoppedBeforeTheStart = stopped;
         _milestones = _milestones with { Started = _now };
         Record(_onAJournal ? EntriesOfTheStart() : [], JournalFlush.ToDisk, AfterWrite.RunStart);
@@ -686,9 +691,7 @@ internal sealed class StepCore
         var outcome = _rollUp.InRun(NodeStatus.Succeeded) == _graph.Tasks.Length ? RunOutcome.Complete
             : IsEndingEarly ? RunOutcome.Stopped
             : RunOutcome.Incomplete;
-        _life = Life.Ended;
-        _reached = _writeFailure is null ? outcome : RunOutcome.Unrecorded;
-        _milestones = _milestones with { Ended = _now, Outcome = _reached };
+        _milestones = _milestones with { Ended = _now, Outcome = _writeFailure is null ? outcome : RunOutcome.Unrecorded };
         Record(_onAJournal ? [new RunEndedEntry(_now, outcome)] : [], JournalFlush.ToDisk, AfterWrite.End);
     }
 
@@ -704,8 +707,8 @@ internal sealed class StepCore
             _effects.Add(Effect.CloseJournal);
         }
 
-        Publish(new RunEnded(_now, _reached, _writeFailure));
-        _effects.Add(Effect.EndRun(_reached, _writeFailure));
+        Publish(new RunEnded(_now, _milestones.Outcome!.Value, _writeFailure));
+        _effects.Add(Effect.EndRun(_writeFailure));
     }
 
     /// <summary>
@@ -770,7 +773,7 @@ internal sealed class StepCore
     /// </summary>
     private void Drain()
     {
-        if (_life is not Life.Running)
+        if (LifeNow is not Life.Running)
         {
             return;
         }
@@ -781,7 +784,6 @@ internal sealed class StepCore
 
     private void ApplyDrain()
     {
-        _life = Life.Draining;
         _milestones = _milestones with { Drain = new DrainState(_now) };
         Publish(new DrainRequested(_now));
     }
@@ -793,7 +795,7 @@ internal sealed class StepCore
     /// </summary>
     private void Stop(StopRequester by)
     {
-        if (_life is not (Life.Running or Life.Draining))
+        if (LifeNow is not (Life.Running or Life.Draining))
         {
             return;
         }
@@ -815,7 +817,6 @@ internal sealed class StepCore
     /// </summary>
     private void ApplyStop(StopRequester by)
     {
-        _life = Life.Stopping;
         _milestones = _milestones with
         {
             Stop = new StopState(_now, _gracePeriod, GracePeriodRules.DeadlineFrom(_now, _gracePeriod), by),
