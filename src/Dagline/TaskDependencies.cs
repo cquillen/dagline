@@ -15,7 +15,6 @@ internal sealed class TaskDependencies
     private readonly IReadOnlyDictionary<Node, int> _positions;
     private readonly ILookup<Node, DeclaredDependency> _declaredOn;
     private readonly Dictionary<TaskNode, ImmutableArray<Upstream>> _upstreams;
-    private readonly ILookup<int, int> _dependents;
 
     /// <param name="tasks">Every task of the graph, in declaration order.</param>
     /// <param name="positions">Where each node of the graph is in declaration order.</param>
@@ -28,9 +27,6 @@ internal sealed class TaskDependencies
         _positions = positions;
         _declaredOn = declared.ToLookup(dependency => dependency.Dependent);
         _upstreams = tasks.ToDictionary(task => task, ResolveUpstreams);
-        _dependents = tasks
-            .SelectMany(task => _upstreams[task].Select(upstream => (Upstream: upstream.Position, Dependent: positions[task])))
-            .ToLookup(dependency => dependency.Upstream, dependency => dependency.Dependent);
     }
 
     /// <summary>
@@ -41,9 +37,6 @@ internal sealed class TaskDependencies
 
     /// <summary>Every node a task depends on, in declaration order.</summary>
     public ImmutableArray<Upstream> UpstreamsOf(TaskNode task) => _upstreams[task];
-
-    /// <summary>The positions of the tasks that depend on a node, in declaration order.</summary>
-    public ImmutableArray<int> DependentsOf(Node node) => [.. _dependents[_positions[node]]];
 
     private ImmutableArray<Upstream> ResolveUpstreams(TaskNode task)
     {

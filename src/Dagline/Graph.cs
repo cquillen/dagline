@@ -52,7 +52,6 @@ public sealed class Graph : IReadOnlyList<Node>
                     node.TitleText,
                     dependencies.DeclaredOn(node),
                     limitsNamed,
-                    dependencies.DependentsOf(node),
                     task.Body,
                     [.. node.Ancestors().Select(group => positions[group])],
                     dependencies.UpstreamsOf(task),
@@ -63,7 +62,6 @@ public sealed class Graph : IReadOnlyList<Node>
                     node.TitleText,
                     dependencies.DeclaredOn(node),
                     limitsNamed,
-                    dependencies.DependentsOf(node),
                     Depth: node.Ancestors().Count(),
                     Tasks: [.. tasksBeneath[node]]);
         }

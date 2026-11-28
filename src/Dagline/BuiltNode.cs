@@ -14,14 +14,12 @@ namespace Dagline;
 /// <param name="Title">The title of the node, or <see langword="null"/> when it has none.</param>
 /// <param name="Dependencies">The dependencies declared on this node, as a snapshot shows them.</param>
 /// <param name="Limits">The limits named on this node, as a snapshot shows them.</param>
-/// <param name="Dependents">The positions of the tasks that depend on this node, in declaration order.</param>
 internal abstract record BuiltNode(
     int Position,
     NodePath Path,
     string? Title,
     IReadOnlyList<Dependency> Dependencies,
-    IReadOnlyList<string> Limits,
-    ImmutableArray<int> Dependents);
+    IReadOnlyList<string> Limits);
 
 /// <summary>A task of a built graph.</summary>
 /// <param name="Position">The position of this task among the nodes of the graph.</param>
@@ -29,7 +27,6 @@ internal abstract record BuiltNode(
 /// <param name="Title">The title of the task, or <see langword="null"/> when it has none.</param>
 /// <param name="Dependencies">The dependencies declared on this task, as a snapshot shows them.</param>
 /// <param name="Limits">The limits named on this task, as a snapshot shows them.</param>
-/// <param name="Dependents">The positions of the tasks that depend on this task, in declaration order.</param>
 /// <param name="Body">The work of the task.</param>
 /// <param name="Groups">The positions of the groups that hold this task, the nearest first.</param>
 /// <param name="Upstreams">Every node this task depends on, whether the dependency was declared on it or on a group that holds it.</param>
@@ -43,12 +40,11 @@ internal sealed record BuiltTask(
     string? Title,
     IReadOnlyList<Dependency> Dependencies,
     IReadOnlyList<string> Limits,
-    ImmutableArray<int> Dependents,
     TaskBody Body,
     ImmutableArray<int> Groups,
     ImmutableArray<Upstream> Upstreams,
     ImmutableArray<int> HeldLimits)
-    : BuiltNode(Position, Path, Title, Dependencies, Limits, Dependents)
+    : BuiltNode(Position, Path, Title, Dependencies, Limits)
 {
     /// <summary>Whether this task depends on the node at a position, by either kind of dependency.</summary>
     public bool IsUpstream(int position) => Upstreams.Any(upstream => upstream.Position == position);
@@ -60,7 +56,6 @@ internal sealed record BuiltTask(
 /// <param name="Title">The title of the group, or <see langword="null"/> when it has none.</param>
 /// <param name="Dependencies">The dependencies declared on this group, as a snapshot shows them.</param>
 /// <param name="Limits">The limits named on this group, as a snapshot shows them.</param>
-/// <param name="Dependents">The positions of the tasks that depend on this group, and so on every task beneath it, in declaration order.</param>
 /// <param name="Depth">How many groups hold this one: zero for a group at the root.</param>
 /// <param name="Tasks">The positions of the tasks beneath this group, at any depth, in declaration order.</param>
 internal sealed record BuiltGroup(
@@ -69,10 +64,9 @@ internal sealed record BuiltGroup(
     string? Title,
     IReadOnlyList<Dependency> Dependencies,
     IReadOnlyList<string> Limits,
-    ImmutableArray<int> Dependents,
     int Depth,
     ImmutableArray<int> Tasks)
-    : BuiltNode(Position, Path, Title, Dependencies, Limits, Dependents)
+    : BuiltNode(Position, Path, Title, Dependencies, Limits)
 {
     /// <summary>How many tasks are beneath this group, at any depth.</summary>
     public int TaskCount => Tasks.Length;
