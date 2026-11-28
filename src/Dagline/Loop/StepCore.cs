@@ -282,7 +282,7 @@ internal sealed class StepCore
     {
         _stoppedBeforeTheStart = stopped;
         _milestones = _milestones with { Started = _now };
-        Record(_onAJournal ? EntriesOfTheStart() : [], JournalFlush.ToDisk, AfterWrite.RunStart);
+        Record(EntriesOfTheStart(), JournalFlush.ToDisk, AfterWrite.RunStart);
     }
 
     /// <summary>
@@ -684,7 +684,7 @@ internal sealed class StepCore
             : IsEndingEarly ? RunOutcome.Stopped
             : RunOutcome.Incomplete;
         _milestones = _milestones with { Ended = _now, Outcome = _writeFailure is null ? outcome : RunOutcome.Unrecorded };
-        Record(_onAJournal ? [new RunEndedEntry(_now, outcome)] : [], JournalFlush.ToDisk, AfterWrite.End);
+        Record([new RunEndedEntry(_now, outcome)], JournalFlush.ToDisk, AfterWrite.End);
     }
 
     /// <summary>
@@ -731,7 +731,7 @@ internal sealed class StepCore
         }
 
         _saving = (task, save);
-        Record(_onAJournal ? [EntryOf(task, save.Text)] : [], JournalFlush.ToDisk, AfterWrite.Save);
+        Record([EntryOf(task, save.Text)], JournalFlush.ToDisk, AfterWrite.Save);
     }
 
     private JournalEntry EntryOf(BuiltTask task, string checkpoint)
@@ -848,12 +848,13 @@ internal sealed class StepCore
     }
 
     /// <summary>
-    /// Asks for a write as the last effect of the list and keeps what follows it until its result is given; or, with nothing to
-    /// write, or once a write has failed, goes straight on.
+    /// Asks for a write as the last effect of the list and keeps what follows it until its result is given; or, with no journal,
+    /// nothing to write, or once a write has failed, goes straight on. The settles and the starts, made for every task, build no
+    /// entries with no journal; the rest are few, and are built either way.
     /// </summary>
     private void Record(List<JournalEntry> entries, JournalFlush flush, AfterWrite follows)
     {
-        if (entries.Count > 0 && _writeFailure is null)
+        if (_onAJournal && entries.Count > 0 && _writeFailure is null)
         {
             _effects.Add(Effect.Record(entries, flush));
             _afterWrite = follows;
