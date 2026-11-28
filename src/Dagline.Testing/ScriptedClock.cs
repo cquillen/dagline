@@ -19,18 +19,19 @@ namespace Dagline.Testing;
 /// </remarks>
 internal sealed class ScriptedClock : TimeProvider
 {
-    private static readonly DateTimeOffset _start = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
-
     private readonly Lock _gate = new();
     private readonly List<ScriptedTimer> _timers = [];
-    private readonly Action? _beforeEachTimer;
+    private readonly TimeSpan? _guard;
     private TimeSpan _elapsed;
     private long _sequence;
 
-    /// <param name="beforeEachTimer">Called on entry to each <see cref="CreateTimer"/>, where it may refuse the timer by throwing.</param>
-    public ScriptedClock(Action? beforeEachTimer = null)
+    /// <param name="guard">
+    /// The most fake time the clock may pass before <see cref="CreateTimer"/> refuses every timer, as an <see cref="InstantClock"/>'s
+    /// guard does, by throwing <see cref="ClockGuardException"/>; with none, it refuses no timer.
+    /// </param>
+    public ScriptedClock(TimeSpan? guard = null)
     {
-        _beforeEachTimer = beforeEachTimer;
+        _guard = guard;
     }
 
     /// <summary>Rung each time a timer is set to come due.</summary>
@@ -64,7 +65,7 @@ internal sealed class ScriptedClock : TimeProvider
         }
     }
 
-    public override DateTimeOffset GetUtcNow() => _start + Elapsed;
+    public override DateTimeOffset GetUtcNow() => InstantClock.Start + Elapsed;
 
     public override long GetTimestamp() => Elapsed.Ticks;
 
@@ -72,7 +73,7 @@ internal sealed class ScriptedClock : TimeProvider
     {
         ArgumentNullException.ThrowIfNull(callback);
         InstantClock.ThrowIfOutOfRange(dueTime, period);
-        _beforeEachTimer?.Invoke();
+        ThrowIfPastGuard();
         var timer = new ScriptedTimer(this, callback, state);
         timer.Change(dueTime, period);
         return timer;
@@ -127,6 +128,15 @@ internal sealed class ScriptedClock : TimeProvider
         }
     }
 
+    /// <exception cref="ClockGuardException">The clock has a guard, and has passed more fake time than it.</exception>
+    public void ThrowIfPastGuard()
+    {
+        if (_guard is { } guard)
+        {
+            InstantClock.ThrowIfPast(Elapsed, guard);
+        }
+    }
+
     private void Schedule(ScriptedTimer timer, TimeSpan due)
     {
         timer.Due = due;
@@ -144,7 +154,7 @@ internal sealed class ScriptedClock : TimeProvider
 
         public TimeSpan Period { get; private set; }
 
-        public bool IsPeriodic => Period != Timeout.InfiniteTimeSpan && Period != TimeSpan.Zero;
+        public bool IsPeriodic => InstantClock.IsPeriodic(Period);
 
         public bool Change(TimeSpan dueTime, TimeSpan period)
         {

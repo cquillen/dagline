@@ -72,7 +72,6 @@ public sealed class TaskHarness : IAsyncDisposable
     private readonly TaskBody _body;
     private readonly TimeProvider? _passedClock;
     private readonly ScriptedClock _defaultClock;
-    private readonly Guard _defaultGuard = new(TimeSpan.FromDays(7));
     private readonly string _seed;
     private string _checkpoint;
     private string? _directory;
@@ -81,7 +80,9 @@ public sealed class TaskHarness : IAsyncDisposable
 
     private TaskHarness(TaskBody body, TimeProvider? timeProvider, string checkpoint)
     {
-        _defaultClock = new ScriptedClock(RefuseTimersPastTheGuard);
+        // The default clock's guard refuses every timer past it. Only the body makes one: the harness's run has no limit on its
+        // grace period or its reporter wait, so the run makes no timer of its own, and always ends.
+        _defaultClock = new ScriptedClock(InstantClock.DefaultGuard);
         _body = body;
         _passedClock = timeProvider;
         _seed = checkpoint;
@@ -286,7 +287,7 @@ public sealed class TaskHarness : IAsyncDisposable
     {
         if (_passedClock is null)
         {
-            _defaultGuard.ThrowIfPast(_defaultClock.Elapsed);
+            _defaultClock.ThrowIfPastGuard();
         }
         else if (_passedClock is InstantClock instant)
         {
@@ -316,10 +317,6 @@ public sealed class TaskHarness : IAsyncDisposable
         }
     }
 
-    // The default clock's guard refuses every timer past it. Only the body makes one: the harness's run has no limit on its grace
-    // period or its reporter wait, so the run makes no timer of its own, and always ends.
-    private void RefuseTimersPastTheGuard() => _defaultGuard.ThrowIfPast(_defaultClock.Elapsed);
-
     private static string CreateDirectory() => Directory.CreateTempSubdirectory("dagline-harness-").FullName;
 
     // Records what the outcome needs from the run's events.
@@ -338,19 +335,6 @@ public sealed class TaskHarness : IAsyncDisposable
             }
 
             return ValueTask.CompletedTask;
-        }
-    }
-
-    // The guard of the default clock: the most fake time it may pass, as an instant clock's guard is.
-    private sealed class Guard(TimeSpan guard)
-    {
-        /// <exception cref="ClockGuardException"><paramref name="elapsed"/> is more than the guard.</exception>
-        public void ThrowIfPast(TimeSpan elapsed)
-        {
-            if (elapsed > guard)
-            {
-                throw new ClockGuardException(elapsed, guard);
-            }
         }
     }
 }
