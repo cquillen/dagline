@@ -1,8 +1,10 @@
 namespace Dagline;
 
 /// <summary>
-/// A run as its tasks' contexts see it. What a task reports reaches the run either as an input posted to the
-/// inbox, applied in the order the task made its calls, or as a sample the task overwrites in a place of its own (ADR 0015).
+/// The run as a task's context sees it: everything a <see cref="TaskContext"/> asks of the run that started its task. Each call
+/// names the task it is for, so one run serves every context it creates, and the context checks its arguments before it calls.
+/// What a task reports reaches the run either as an input posted to the inbox, applied in the order the task made its calls, or as
+/// a sample the task overwrites in a place of its own (ADR 0015).
 /// </summary>
 /// <remarks>
 /// A post returns at once, so what a task reports as an input shows in the run's current snapshot once the loop has applied it,
@@ -15,7 +17,6 @@ namespace Dagline;
 /// <param name="source">The run's current snapshot, from which a dependency's status is read.</param>
 /// <param name="checkpoints">The tasks' checkpoints, as the loop last answered their saves.</param>
 internal sealed class LoopTaskRun(Inbox inbox, TaskSamples samples, Graph graph, CurrentSnapshot source, TaskCheckpoints checkpoints)
-    : ITaskRun
 {
     /// <summary>Overwrites the status text on the task's sample: progress is never posted.</summary>
     public void SetStatusText(BuiltTask task, string? text) => samples[task].SetStatusText(text);
@@ -32,6 +33,7 @@ internal sealed class LoopTaskRun(Inbox inbox, TaskSamples samples, Graph graph,
         }
     }
 
+    /// <summary>Posts the message of a task's outcome.</summary>
     public void SetMessage(BuiltTask task, string message) => inbox.Post(Input.MessageSet(task, message));
 
     /// <summary>Posts the detail lines that are kept; those beyond the kept are only counted on the task's sample.</summary>
@@ -45,8 +47,8 @@ internal sealed class LoopTaskRun(Inbox inbox, TaskSamples samples, Graph graph,
     }
 
     /// <summary>
-    /// Posts a reported failure, with the detail lines of it that are kept: the task's detail lines and its failure's share one
-    /// limit, counted on its sample.
+    /// Posts a reported failure, with the detail lines of it that are kept: from then on the task settles failed as a reported
+    /// failure, however its body ends. The task's detail lines and its failure's share one limit, counted on its sample.
     /// </summary>
     public void Fail(BuiltTask task, string message, IEnumerable<string> detail)
         => inbox.Post(Input.FailureReported(task, message, KeptLines(task, detail)));
@@ -55,19 +57,16 @@ internal sealed class LoopTaskRun(Inbox inbox, TaskSamples samples, Graph graph,
     /// Posts the opening of a waiting scope, always: only the core knows whether the task is still running, and it ignores the
     /// scope, and its close, for a task that is not.
     /// </summary>
-    /// <returns><see langword="true"/>, so that closing the scope is posted too.</returns>
-    public bool OpenWaitingScope(BuiltTask task, string? text)
-    {
-        inbox.Post(Input.WaitOpened(task, text));
-        return true;
-    }
+    public void OpenWaitingScope(BuiltTask task, string? text) => inbox.Post(Input.WaitOpened(task, text));
 
+    /// <summary>Posts the closing of one waiting scope of a task.</summary>
     public void CloseWaitingScope(BuiltTask task) => inbox.Post(Input.WaitClosed(task));
 
     /// <summary>The task's checkpoint as of the last save the loop answered: a save reads back once it has completed.</summary>
     public string CheckpointOf(BuiltTask task) => checkpoints[task];
 
     /// <summary>
+    /// Saves a task's checkpoint, or clears it when <paramref name="text"/> is empty.
     /// Posts the save and returns at once, blocking no thread: the task completes once the loop has made the save, its entry written
     /// when the run is on a journal, or faults with what refused it. Once the run has ended, it is refused on this thread.
     /// </summary>

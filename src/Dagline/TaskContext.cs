@@ -57,10 +57,10 @@ public sealed class TaskContext
 {
     private const int _checkpointBytes = 4096;
 
-    private readonly ITaskRun _run;
+    private readonly LoopTaskRun _run;
     private readonly BuiltTask _task;
 
-    internal TaskContext(ITaskRun run, BuiltTask task, TimeProvider timeProvider, CancellationToken cancellationToken)
+    internal TaskContext(LoopTaskRun run, BuiltTask task, TimeProvider timeProvider, CancellationToken cancellationToken)
     {
         _run = run;
         _task = task;
@@ -274,7 +274,10 @@ public sealed class TaskContext
     /// </para>
     /// </remarks>
     public IDisposable BeginWaiting(string? text = null)
-        => new WaitingScope(_run.OpenWaitingScope(_task, text) ? _run : null, _task);
+    {
+        _run.OpenWaitingScope(_task, text);
+        return new WaitingScope(_run, _task);
+    }
 
     /// <summary>
     /// Waits for an external system: checks at once, then again one interval after each check ends, until the check
