@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 using Spectre.Console;
@@ -10,7 +11,7 @@ public class DrawingFailureTests
     private const string _failureLine = "display failed, output continues as plain text: IOException: the console is gone";
 
     [Test]
-    public async Task A_console_that_throws_part_of_the_way_through_a_run_leaves_the_rest_of_it_to_plain_text()
+    public void A_console_that_throws_part_of_the_way_through_a_run_leaves_the_rest_of_it_to_plain_text()
     {
         var work = new PausedBody();
         var later = new PausedBody();
@@ -20,20 +21,17 @@ public class DrawingFailureTests
         var clock = new FakeTimeProvider(DisplayRun.RunStart);
         using var console = new ScriptedConsole(new TestConsole().Size(new Size(80, 24)).EmitAnsiSequences());
         using var writer = new StringWriter();
-        var reporter = new WatchedReporter(
-            SpectreReporter.Create(new SpectreOptions { PlainText = writer, Display = DisplayMode.Force, Console = console, TimeProvider = clock }));
+        var reporter = SpectreReporter.Create(new SpectreOptions { PlainText = writer, Display = DisplayMode.Force, Console = console, TimeProvider = clock });
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter] });
-        await work.Started;
-        await later.Started;
-        await reporter.Handled("later: ready -> running");
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter] });
+        run.Pump();
         console.FailNextWrite();
         clock.Advance(DisplayRun.RedrawInterval);
         var screen = Screen.Read(console.Inner.Output, new Size(80, 24));
         var printedAtFailure = Lines(writer);
         work.Release();
         later.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.FromSeconds(10));
         var printed = Lines(writer);
 
         screen.OnAlternateScreen.ShouldBeFalse();

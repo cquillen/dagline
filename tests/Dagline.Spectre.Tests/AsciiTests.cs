@@ -44,14 +44,14 @@ public class AsciiTests
         await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 30, options, ascii: true, stop: stop.Token);
         await work.Started;
         await cancel.Started;
-        await display.Handled("waiting wait: job → 17");
-        await display.Handled("warning ok: odd café");
-        await display.Handled("after: pending -> blocked");
+        display.Handled("waiting wait: job → 17");
+        display.Handled("warning ok: odd café");
+        display.Handled("after: pending -> blocked");
         var running = display.NextFrame();
         await stop.CancelAsync();
-        await display.Handled("stop requested");
+        display.Handled("stop requested");
         cancel.Throw(new OperationCanceledException());
-        await display.Handled("cancel: running -> cancelled");
+        display.Handled("cancel: running -> cancelled");
         var stopping = display.NextFrame();
         work.Release();
         wait.Release();
@@ -90,7 +90,7 @@ public class AsciiTests
         var journal = JournalWriteFailure.SettleOf("load").WithMessage("disk full — no space").In(Journal.New(temporary.Path));
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 20, new RunOptions { Journal = journal }, ascii: true);
-        await display.Run;
+        display.Finish();
 
         display.Summary[2].ShouldBe("    The journal could no longer be written, so it is missing some of this run: disk full ? no space");
     }

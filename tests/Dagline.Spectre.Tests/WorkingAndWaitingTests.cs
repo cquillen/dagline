@@ -38,17 +38,17 @@ public class WorkingAndWaitingTests
         await using var display = await DisplayRun.StartAsync(builder.Build(), 100, 32);
         await totals.Started;
         await duplicates.Started;
-        await display.Handled("waiting process/extract: external job");
+        display.Handled("waiting process/extract: external job");
         display.Clock.Advance(TimeSpan.FromSeconds(5));
         gate.Release();
-        await crossCheck.Started;
+        display.Handled("check/cross-check: ready -> running");
         display.Clock.Advance(TimeSpan.FromSeconds(45) - DisplayRun.RedrawInterval);
         var frame = display.NextFrame();
         totals.Release();
         duplicates.Release();
         crossCheck.Release();
         extract.Release();
-        await display.Run;
+        display.Finish();
 
         frame.ShouldBe(
         [
@@ -88,7 +88,7 @@ public class WorkingAndWaitingTests
         var frame = display.NextFrame();
         a.Release();
         b.Release();
-        await display.Run;
+        display.Finish();
 
         frame.SkipWhile(line => !line.StartsWith("── Working", StringComparison.Ordinal)).ShouldBe(
         [
@@ -111,7 +111,7 @@ public class WorkingAndWaitingTests
         display.Clock.Advance(TimeSpan.FromSeconds(83));
         var after = display.NextFrame();
         a.Release();
-        await display.Run;
+        display.Finish();
 
         before[^1].ShouldEndWith(" 0s");
         after[^1].ShouldEndWith(" 1m 23s");
@@ -140,7 +140,7 @@ public class WorkingAndWaitingTests
             body.Release();
         }
 
-        await display.Run;
+        display.Finish();
 
         frame.SkipWhile(line => !line.StartsWith("── Working", StringComparison.Ordinal)).ShouldBe(
         [
@@ -185,7 +185,7 @@ public class WorkingAndWaitingTests
         {
             display.Clock.Advance(TimeSpan.FromSeconds(10));
             wait.Begin();
-            await display.Handled(line);
+            display.Handled(line);
         }
 
         var frame = display.NextFrame();
@@ -194,7 +194,7 @@ public class WorkingAndWaitingTests
             wait.Release();
         }
 
-        await display.Run;
+        display.Finish();
 
         frame.SkipWhile(line => !line.StartsWith("── Working", StringComparison.Ordinal)).ShouldBe(
         [
@@ -220,10 +220,10 @@ public class WorkingAndWaitingTests
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24);
         wait.Begin();
-        await display.Handled("waiting poll: job 17");
+        display.Handled("waiting poll: job 17");
         var frame = display.NextFrame();
         wait.Release();
-        await display.Run;
+        display.Finish();
 
         frame.ShouldContain(line => line.StartsWith("◌ poll  job 17 ", StringComparison.Ordinal));
     }
@@ -237,10 +237,10 @@ public class WorkingAndWaitingTests
         builder.Task("b", _ => Task.CompletedTask).Requires(builder.Task("c", _ => Task.CompletedTask));
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24);
-        await display.Handled("b: running -> succeeded");
+        display.Handled("b: running -> succeeded");
         var running = display.NextFrame();
         a.Release();
-        await display.Run;
+        display.Finish();
 
         running.ShouldContain(line => line.StartsWith("── Working (1) ", StringComparison.Ordinal));
         running.ShouldNotContain(line => line.StartsWith("── Waiting", StringComparison.Ordinal));
