@@ -21,6 +21,7 @@ public class RunBenchmarks
     private const int ShardLimitSize = 2;
     private const string SharedLimit = "shared";
     private const int SharedLimitSize = 4;
+    private const int ReportersDuringTheBurst = 3;
 
     private static readonly string[] _statusTexts = Texts("working on item", 1_000);
     private static readonly string[] _warnings = Texts("warning about item", WarningsPerTask);
@@ -33,6 +34,9 @@ public class RunBenchmarks
     private Graph _heldByLimits = null!;
     private Graph _heldByOneSmallLimit = null!;
     private Graph _onAJournal = null!;
+    private Graph _manyReadyAtOnce = null!;
+    private Graph _progressDuringABurst = null!;
+    private Burst _burst = new();
     private string _journals = null!;
 
     [GlobalSetup]
@@ -60,7 +64,17 @@ public class RunBenchmarks
         _onAJournal = Sharded(shards: 4, tenantsPerShard: 40, limited: false);
         _journals = Directory.CreateTempSubdirectory("dagline-benchmarks-").FullName;
 
+        // 20,000 tasks with no dependencies in 200 groups of 100, bodies that return at once: the first step makes all of them ready.
+        _manyReadyAtOnce = NoDependencies(groups: 200, tasksPerGroup: 100);
+
+        // 3 tasks reporting progress without pause, and a hub whose settle makes 20,000 tasks in 200 groups of 100 ready at once,
+        // so the burst of events is published while the progress changes. The first of the 20,000 to start releases the 3.
+        _progressDuringABurst = ProgressDuringABurstGraph(groups: 200, tasksPerGroup: 100);
+
         await Check(_largeGraph, expectedWarnings: 0).ConfigureAwait(false);
+        await Check(_manyReadyAtOnce, expectedWarnings: 0, NoLimitsOptions()).ConfigureAwait(false);
+        _burst = new Burst();
+        await Check(_progressDuringABurst, expectedWarnings: 0, ProgressDuringABurstOptions()).ConfigureAwait(false);
         await Check(_heldByLimits, expectedWarnings: 0).ConfigureAwait(false);
         await Check(_heldByOneSmallLimit, expectedWarnings: 0, OneSharedLimitOptions()).ConfigureAwait(false);
         await Check(_onAJournal, expectedWarnings: 0, OnAJournal()).ConfigureAwait(false);
@@ -79,6 +93,21 @@ public class RunBenchmarks
     /// <summary>10,000 tasks with no dependencies, every one holding one limit of 4 slots.</summary>
     [Benchmark]
     public Task<RunOutcome> HeldByOneSmallLimit() => Run(_heldByOneSmallLimit, OneSharedLimitOptions());
+
+    /// <summary>20,000 tasks with no dependencies in groups of 100, all made ready by the first step, at the default max running tasks.</summary>
+    [Benchmark]
+    public Task<RunOutcome> ManyReadyAtOnce() => Run(_manyReadyAtOnce, NoLimitsOptions());
+
+    /// <summary>
+    /// 3 tasks reporting progress without pause while a hub's settle makes 20,000 tasks ready in one step, with one slot of the max
+    /// running tasks left for the hub and then for the 20,000.
+    /// </summary>
+    [Benchmark]
+    public Task<RunOutcome> ProgressDuringABurst()
+    {
+        _burst = new Burst();
+        return Run(_progressDuringABurst, ProgressDuringABurstOptions());
+    }
 
     /// <summary>160 tasks on a new journal file, each settle flushed to the disk.</summary>
     [Benchmark]
@@ -118,6 +147,21 @@ public class RunBenchmarks
     {
         Journal = Journal.None,
         Limits = new Dictionary<string, int> { [SharedLimit] = SharedLimitSize },
+        Reporters = [new PlainTextReporter(TextWriter.Null)],
+    };
+
+    private static RunOptions NoLimitsOptions() => new()
+    {
+        Journal = Journal.None,
+        Reporters = [new PlainTextReporter(TextWriter.Null)],
+    };
+
+    // One slot beyond the tasks reporting, for the hub and then for the tasks it makes ready. Kept below the machine's cores, so the
+    // tasks spinning on their progress leave the run's loop a thread to publish the burst on.
+    private static RunOptions ProgressDuringABurstOptions() => new()
+    {
+        Journal = Journal.None,
+        MaxRunningTasks = ReportersDuringTheBurst + 1,
         Reporters = [new PlainTextReporter(TextWriter.Null)],
     };
 
@@ -168,6 +212,43 @@ public class RunBenchmarks
             for (var task = 1; task <= tasksPerGroup; task++)
             {
                 group.Task($"task-{task}", ReportAndSucceed).Limit(SharedLimit);
+            }
+        }
+
+        return builder.Build();
+    }
+
+    private static Graph NoDependencies(int groups, int tasksPerGroup)
+    {
+        var builder = new GraphBuilder();
+        for (var index = 1; index <= groups; index++)
+        {
+            var group = builder.Group($"group-{index}");
+            for (var task = 1; task <= tasksPerGroup; task++)
+            {
+                group.Task($"task-{task}", static _ => Task.CompletedTask);
+            }
+        }
+
+        return builder.Build();
+    }
+
+    private Graph ProgressDuringABurstGraph(int groups, int tasksPerGroup)
+    {
+        var builder = new GraphBuilder();
+        var reporting = builder.Group("reporting");
+        for (var task = 1; task <= ReportersDuringTheBurst; task++)
+        {
+            reporting.Task($"task-{task}", context => _burst.ReportUntilReleased(context));
+        }
+
+        var hub = builder.Task("hub", _ => _burst.AllReporting);
+        for (var index = 1; index <= groups; index++)
+        {
+            var group = builder.Group($"group-{index}");
+            for (var task = 1; task <= tasksPerGroup; task++)
+            {
+                group.Task($"task-{task}", _ => _burst.Release()).Requires(hub);
             }
         }
 
@@ -254,6 +335,48 @@ public class RunBenchmarks
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// What one run of <see cref="ProgressDuringABurst"/> shares between its bodies: the hub ends once every task reporting has
+    /// reported, and those tasks end once the first task the hub made ready has started.
+    /// </summary>
+    private sealed class Burst
+    {
+        private readonly TaskCompletionSource _allReporting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _reporting;
+        private volatile bool _released;
+
+        public Task AllReporting => _allReporting.Task;
+
+        // Each reports on a thread of its own, so the three spinning leave the thread pool to the run's loop, its reporter and the
+        // bodies of the tasks the hub makes ready, and a run's time is not that of the pool adding threads.
+        public Task ReportUntilReleased(TaskContext context) => Task.Factory.StartNew(
+            () => Report(context),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+
+        public Task Release()
+        {
+            _released = true;
+            return Task.CompletedTask;
+        }
+
+        private void Report(TaskContext context)
+        {
+            // The count changes with every report, so no report leaves the progress a snapshot shows as it was.
+            context.SetCount(0);
+            if (Interlocked.Increment(ref _reporting) == ReportersDuringTheBurst)
+            {
+                _allReporting.SetResult();
+            }
+
+            for (long report = 1; !_released && !context.CancellationToken.IsCancellationRequested; report++)
+            {
+                context.SetCount(report);
+            }
+        }
     }
 
     private static string[] Texts(string prefix, int count)

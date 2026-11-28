@@ -125,14 +125,14 @@ public class SpaceTests
             await body.Started;
         }
 
-        await display.Handled("waiting wait/a1: job");
+        display.Handled("waiting wait/a1: job");
         var frame = display.NextFrame();
         foreach (var body in bodies)
         {
             body.Release();
         }
 
-        await display.Run;
+        display.Finish();
 
         frame.Count.ShouldBe(15);
         frame.Skip(12).ShouldBe(
@@ -211,12 +211,12 @@ public class SpaceTests
 
             for (var i = 1; i <= waiting; i++)
             {
-                await display.Handled($"waiting wait/a{i}: job");
+                display.Handled($"waiting wait/a{i}: job");
             }
 
             for (var i = 1; i <= 6; i++)
             {
-                await display.Handled($"bad/f{i}: running -> failed");
+                display.Handled($"bad/f{i}: running -> failed");
             }
 
             return new CrowdedRun(display, bodies);
@@ -229,7 +229,7 @@ public class SpaceTests
                 body.Release();
             }
 
-            await Display.Run;
+            Display.Finish();
         }
 
         public async ValueTask DisposeAsync()

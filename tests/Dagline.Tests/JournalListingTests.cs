@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -5,7 +6,6 @@ namespace Dagline.Tests;
 
 public class JournalListingTests
 {
-    private const int _repeats = 50;
     private static readonly DateTimeOffset _created = new(2026, 11, 11, 4, 12, 0, TimeSpan.Zero);
 
     [Test]
@@ -80,41 +80,32 @@ public class JournalListingTests
     }
 
     [Test]
-    [NotInParallel(DiskHeavy.Key)]
     public async Task A_stopped_run_records_a_task_that_succeeds_in_the_grace_period_and_one_it_lets_go_of_as_cancelled()
     {
-        for (var repeat = 0; repeat < _repeats; repeat++)
-        {
-            using var temporary = new TemporaryDirectory();
-            using var stop = new CancellationTokenSource();
-            var finish = new StoppedBody(onStop: _ => { });
-            var hang = new PausedBody();
-            var watched = new WatchedReporter(new RecordingReporter());
-            var builder = new GraphBuilder();
-            var finishing = builder.Task("finish", finish.Body);
-            builder.Task("hang", hang.Body);
-            var graph = builder.Build();
+        using var temporary = new TemporaryDirectory();
+        var finish = new StoppedBody(onStop: _ => { });
+        var hang = new PausedBody();
+        var builder = new GraphBuilder();
+        var finishing = builder.Task("finish", finish.Body);
+        builder.Task("hang", hang.Body);
+        var graph = builder.Build();
+        var gracePeriod = TimeSpan.FromSeconds(30);
+        var run = ScriptedRun.Start(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path), GracePeriod = gracePeriod });
+        run.Pump();
 
-            var clock = new FakeTimeProvider();
-            var running = Runner.RunAsync(
-                graph,
-                new RunOptions { Journal = Journal.New(temporary.Path), TimeProvider = clock, Reporters = [watched] },
-                cancellationToken: stop.Token);
-            await finish.Started;
-            await hang.Started;
-            await stop.CancelAsync();
-            await watched.Handled("finish: running -> succeeded");
-            await clock.AdvanceUntilAsync(running, TimeSpan.FromSeconds(1));
-            var first = await running;
-            hang.Release();
-            var summary = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
-            var next = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
+        run.Run.Stop();
+        run.Pump();
+        run.Advance(gracePeriod);
+        var first = run.Finish(TimeSpan.Zero);
+        hang.Release();
+        var summary = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
+        var next = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
 
-            summary.Ending.ShouldBe(JournalEnding.Stopped);
-            summary.Counts[NodeStatus.Succeeded].ShouldBe(1);
-            summary.Counts[NodeStatus.Cancelled].ShouldBe(1);
-            next.Snapshot[finishing.Path].IsEarlierSuccess.ShouldBeTrue();
-        }
+        first.Snapshot[finishing.Path].Status.ShouldBe(NodeStatus.Succeeded);
+        summary.Ending.ShouldBe(JournalEnding.Stopped);
+        summary.Counts[NodeStatus.Succeeded].ShouldBe(1);
+        summary.Counts[NodeStatus.Cancelled].ShouldBe(1);
+        next.Snapshot[finishing.Path].IsEarlierSuccess.ShouldBeTrue();
     }
 
     [Test]
@@ -358,6 +349,33 @@ public class JournalListingTests
         var thrown = unreadable.Exception.ShouldBeOfType<JournalFormatException>();
         thrown.Version.ShouldBe(2);
         thrown.Message.ShouldContain(file);
+    }
+
+    [Test]
+    [Arguments("\"Unrecorded\"")]
+    [Arguments("99")]
+    public async Task A_journal_whose_end_entry_gives_an_outcome_no_run_records_is_listed_unreadable_and_cannot_be_continued(string outcome)
+    {
+        using var temporary = new TemporaryDirectory();
+        var builder = new GraphBuilder();
+        builder.Task("load", _ => throw new InvalidOperationException("load failed"));
+        var graph = builder.Build();
+        var healthy = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var edited = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var id = edited.Snapshot.Journal!.Id;
+        var file = temporary.Combine($"{id}.journal");
+        await File.WriteAllTextAsync(
+            file,
+            (await File.ReadAllTextAsync(file)).Replace("\"outcome\":\"Incomplete\"", $"\"outcome\":{outcome}", StringComparison.Ordinal));
+
+        var listed = await Journals.ListAsync(temporary.Path);
+
+        listed.Journals.ShouldHaveSingleItem().Id.ShouldBe(healthy.Snapshot.Journal!.Id);
+        var unreadable = listed.Unreadable.ShouldHaveSingleItem();
+        unreadable.FilePath.ShouldBe(file);
+        unreadable.Exception.ShouldBeOfType<JournalFormatException>();
+        Should.Throw<JournalFormatException>(
+            () => Runner.Start(graph, new RunOptions { Journal = Journal.Continue(temporary.Path, id) }));
     }
 
     [Test]

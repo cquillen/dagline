@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -5,7 +6,6 @@ namespace Dagline.Tests;
 
 public class PlainTextJournalTests
 {
-    private const int _repeats = 50;
     private static readonly DateTimeOffset _firstRunStart = new(2026, 11, 11, 4, 12, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset _secondRunStart = new(2026, 11, 11, 5, 0, 0, TimeSpan.Zero);
 
@@ -156,14 +156,18 @@ public class PlainTextJournalTests
         var againShard = again.Group("shard-1");
         againShard.Task("load", _ => Task.CompletedTask);
         againShard.Task("store", store.Body);
-        var reporter = new WatchedReporter(new PlainTextReporter(writer, clock));
-        var run = Runner.RunAsync(
+        var run = ScriptedRun.Start(
             again.Build(),
-            new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id), TimeProvider = clock, Reporters = [reporter] });
-        await reporter.Handled("shard-1/store: ready -> running");
+            new RunOptions
+            {
+                Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id),
+                TimeProvider = clock,
+                Reporters = [new PlainTextReporter(writer, clock)],
+            });
+        run.Pump();
         clock.Advance(TimeSpan.FromMinutes(1));
         store.Release();
-        await run;
+        run.Finish(TimeSpan.Zero);
 
         var id = first.Snapshot.Journal!.Id;
         Lines(writer).ShouldBe(
@@ -270,91 +274,116 @@ public class PlainTextJournalTests
     }
 
     [Test]
-    [NotInParallel(DiskHeavy.Key)]
-    public async Task A_stop_Dagline_asked_for_and_a_run_that_ended_with_an_error_each_read_as_a_failed_journal_write()
+    public void A_stop_Dagline_asked_for_and_an_unrecorded_end_each_read_as_a_failed_journal_write_and_the_summary_says_so()
     {
-        for (var repeat = 0; repeat < _repeats; repeat++)
-        {
-            using var temporary = new TemporaryDirectory();
-            var clock = new FakeTimeProvider(_firstRunStart);
-            var writer = new StringWriter();
-            var fails = new PausedBody();
-            var running = new PausedBody();
-            var builder = new GraphBuilder();
-            builder.Task("fails", fails.Body);
-            builder.Task("running", running.Body);
-            var reporter = new WatchedReporter(new PlainTextReporter(writer, clock));
-            var journal = JournalWriteFailure.SettleOf("fails").WithMessage("disk full").In(Journal.New(temporary.Path));
+        using var temporary = new TemporaryDirectory();
+        var clock = new FakeTimeProvider(_firstRunStart);
+        var writer = new StringWriter();
+        var fails = new PausedBody();
+        var running = new PausedBody();
+        var builder = new GraphBuilder();
+        builder.Task("fails", fails.Body);
+        builder.Task("running", running.Body);
+        var journal = JournalWriteFailure.SettleOf("fails").WithMessage("disk full").In(QuickJournal.New(temporary.Path));
+        var options = new RunOptions { Journal = journal, TimeProvider = clock, Reporters = [new PlainTextReporter(writer, clock)] };
+        var run = ScriptedRun.Start(builder.Build(), options);
+        run.Pump();
 
-            var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = journal, TimeProvider = clock, Reporters = [reporter] });
-            await fails.Started;
-            await running.Started;
-            clock.Advance(TimeSpan.FromSeconds(5));
-            fails.Release();
-            await reporter.Handled("stop requested");
-            running.Throw(new OperationCanceledException());
-            var id = (await Should.ThrowAsync<JournalWriteException>(run)).Snapshot.Journal!.Id;
+        clock.Advance(TimeSpan.FromSeconds(5));
+        fails.Release();
+        run.Pump();
+        running.Throw(new OperationCanceledException());
+        var id = run.Finish(TimeSpan.Zero).Snapshot.Journal!.Id;
 
-            Lines(writer).ShouldBe(
-            [
-                "2026-11-11T04:12:00Z run started: 2 tasks",
-                $"2026-11-11T04:12:00Z journal {id} run 1",
-                "2026-11-11T04:12:00Z started fails",
-                "2026-11-11T04:12:00Z started running",
-                "2026-11-11T04:12:05Z succeeded fails in 5.0s",
-                "2026-11-11T04:12:05Z stop requested by Dagline, journal write failed: waiting up to 30.0s for 1 running task",
-                "2026-11-11T04:12:05Z cancelled running in 5.0s",
-                "2026-11-11T04:12:05Z run ended: journal write failed after 5.0s: disk full",
-                $"journal: {id} run 1",
-                "tasks: 1 succeeded, 1 cancelled",
-                "cancelled: 1",
-                "  running at 2026-11-11T04:12:05Z after 5.0s",
-                "left for a later run: 1 task",
-            ]);
-        }
+        Lines(writer).ShouldBe(
+        [
+            "2026-11-11T04:12:00Z run started: 2 tasks",
+            $"2026-11-11T04:12:00Z journal {id} run 1",
+            "2026-11-11T04:12:00Z started fails",
+            "2026-11-11T04:12:00Z started running",
+            "2026-11-11T04:12:05Z succeeded fails in 5.0s",
+            "2026-11-11T04:12:05Z stop requested by Dagline, journal write failed: waiting up to 30.0s for 1 running task",
+            "2026-11-11T04:12:05Z cancelled running in 5.0s",
+            "2026-11-11T04:12:05Z run ended: unrecorded in 5.0s: journal write failed: disk full",
+            $"journal: {id} run 1",
+            "unrecorded: the journal is missing some of what this run did",
+            "tasks: 1 succeeded, 1 cancelled",
+            "cancelled: 1",
+            "  running at 2026-11-11T04:12:05Z after 5.0s",
+            "left for a later run: 1 task",
+        ]);
     }
 
     [Test]
-    [NotInParallel(DiskHeavy.Key)]
-    public async Task A_stop_Dagline_asked_for_with_no_grace_period_limit_reads_as_waiting_for_the_running_tasks()
+    public void A_stop_Dagline_asked_for_with_no_grace_period_limit_reads_as_waiting_for_the_running_tasks()
     {
-        for (var repeat = 0; repeat < _repeats; repeat++)
+        using var temporary = new TemporaryDirectory();
+        var clock = new FakeTimeProvider(_firstRunStart);
+        var writer = new StringWriter();
+        var fails = new PausedBody();
+        var running = new PausedBody();
+        var builder = new GraphBuilder();
+        builder.Task("fails", fails.Body);
+        builder.Task("running", running.Body);
+        var journal = JournalWriteFailure.SettleOf("fails").WithMessage("disk full").In(QuickJournal.New(temporary.Path));
+        var options = new RunOptions
         {
-            using var temporary = new TemporaryDirectory();
-            var clock = new FakeTimeProvider(_firstRunStart);
-            var writer = new StringWriter();
-            var fails = new PausedBody();
-            var running = new PausedBody();
-            var builder = new GraphBuilder();
-            builder.Task("fails", fails.Body);
-            builder.Task("running", running.Body);
-            var reporter = new WatchedReporter(new PlainTextReporter(writer, clock));
-            var journal = JournalWriteFailure.SettleOf("fails").WithMessage("disk full").In(Journal.New(temporary.Path));
-            var options = new RunOptions { Journal = journal, GracePeriod = Timeout.InfiniteTimeSpan, TimeProvider = clock, Reporters = [reporter] };
+            Journal = journal,
+            GracePeriod = Timeout.InfiniteTimeSpan,
+            TimeProvider = clock,
+            Reporters = [new PlainTextReporter(writer, clock)],
+        };
+        var run = ScriptedRun.Start(builder.Build(), options);
+        run.Pump();
 
-            var run = Runner.RunAsync(builder.Build(), options);
-            await fails.Started;
-            await running.Started;
-            clock.Advance(TimeSpan.FromSeconds(5));
-            fails.Release();
-            await reporter.Handled("stop requested");
-            running.Release();
-            var id = (await Should.ThrowAsync<JournalWriteException>(run)).Snapshot.Journal!.Id;
+        clock.Advance(TimeSpan.FromSeconds(5));
+        fails.Release();
+        run.Pump();
+        running.Release();
+        var id = run.Finish(TimeSpan.Zero).Snapshot.Journal!.Id;
 
-            Lines(writer).ShouldBe(
-            [
-                "2026-11-11T04:12:00Z run started: 2 tasks",
-                $"2026-11-11T04:12:00Z journal {id} run 1",
-                "2026-11-11T04:12:00Z started fails",
-                "2026-11-11T04:12:00Z started running",
-                "2026-11-11T04:12:05Z succeeded fails in 5.0s",
-                "2026-11-11T04:12:05Z stop requested by Dagline, journal write failed: waiting for 1 running task",
-                "2026-11-11T04:12:05Z succeeded running in 5.0s",
-                "2026-11-11T04:12:05Z run ended: journal write failed after 5.0s: disk full",
-                $"journal: {id} run 1",
-                "tasks: 2 succeeded",
-            ]);
-        }
+        Lines(writer).ShouldBe(
+        [
+            "2026-11-11T04:12:00Z run started: 2 tasks",
+            $"2026-11-11T04:12:00Z journal {id} run 1",
+            "2026-11-11T04:12:00Z started fails",
+            "2026-11-11T04:12:00Z started running",
+            "2026-11-11T04:12:05Z succeeded fails in 5.0s",
+            "2026-11-11T04:12:05Z stop requested by Dagline, journal write failed: waiting for 1 running task",
+            "2026-11-11T04:12:05Z succeeded running in 5.0s",
+            "2026-11-11T04:12:05Z run ended: unrecorded in 5.0s: journal write failed: disk full",
+            $"journal: {id} run 1",
+            "unrecorded: the journal is missing some of what this run did",
+            "tasks: 2 succeeded",
+        ]);
+    }
+
+    [Test]
+    public async Task A_run_whose_end_alone_could_not_be_written_reads_as_its_outcome_with_the_error_and_the_summary_says_it_is_listed_as_died()
+    {
+        using var temporary = new TemporaryDirectory();
+        var clock = new FakeTimeProvider(_firstRunStart);
+        var writer = new StringWriter();
+        var builder = new GraphBuilder();
+        builder.Task("load", _ => Task.CompletedTask);
+        var journal = JournalWriteFailure.EndOfRun().WithMessage("disk full").In(QuickJournal.New(temporary.Path));
+
+        var result = await Runner.RunAsync(
+            builder.Build(),
+            new RunOptions { Journal = journal, TimeProvider = clock, Reporters = [new PlainTextReporter(writer, clock)] });
+        var id = result.Snapshot.Journal!.Id;
+
+        Lines(writer).ShouldBe(
+        [
+            "2026-11-11T04:12:00Z run started: 1 task",
+            $"2026-11-11T04:12:00Z journal {id} run 1",
+            "2026-11-11T04:12:00Z started load",
+            "2026-11-11T04:12:00Z succeeded load in 0.0s",
+            "2026-11-11T04:12:00Z run ended: complete in 0.0s: journal write failed: disk full",
+            $"journal: {id} run 1",
+            "the run's end is not recorded: the journal lists this run as died",
+            "tasks: 1 succeeded",
+        ]);
     }
 
     /// <summary>What was written, one entry for each line, without the line break that ends the last one.</summary>

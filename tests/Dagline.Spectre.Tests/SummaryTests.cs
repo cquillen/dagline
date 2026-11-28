@@ -81,7 +81,7 @@ public class SummaryTests
     }
 
     [Test]
-    public async Task A_run_that_ended_with_an_error_says_so_and_why_in_place_of_a_run_outcome()
+    public async Task An_unrecorded_run_says_so_and_gives_the_error_under_its_outcome()
     {
         using var temporary = new TemporaryDirectory();
         var builder = new GraphBuilder();
@@ -89,13 +89,33 @@ public class SummaryTests
         var journal = JournalWriteFailure.SettleOf("load").WithMessage("disk full").In(Journal.New(temporary.Path));
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 20, new RunOptions { Journal = journal });
-        var error = await Should.ThrowAsync<JournalWriteException>(display.Run);
+        var result = display.Finish();
 
         display.Summary.ShouldBe(
         [
             new string('─', 60),
-            $"Run ended with an error  0s · journal {error.Snapshot.Journal!.Id} · run 1",
-            "    The run's journal can no longer be written: disk full",
+            $"Run unrecorded  0s · journal {result.Snapshot.Journal!.Id} · run 1",
+            "    The journal could no longer be written, so it is missing some of this run: disk full",
+            "✓ 1 succeeded",
+        ]);
+    }
+
+    [Test]
+    public async Task A_run_whose_end_alone_could_not_be_written_keeps_its_outcome_and_says_the_journal_lists_it_as_died()
+    {
+        using var temporary = new TemporaryDirectory();
+        var builder = new GraphBuilder();
+        builder.Task("load", _ => Task.CompletedTask);
+        var journal = JournalWriteFailure.EndOfRun().WithMessage("disk full").In(Journal.New(temporary.Path));
+
+        await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 20, new RunOptions { Journal = journal });
+        var result = display.Finish();
+
+        display.Summary.ShouldBe(
+        [
+            new string('─', 60),
+            $"Run complete  0s · journal {result.Snapshot.Journal!.Id} · run 1",
+            "    The run's end could not be written, so the journal lists this run as died: disk full",
             "✓ 1 succeeded",
         ]);
     }
@@ -150,7 +170,7 @@ public class SummaryTests
         await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 20, stop: stop.Token);
         await a.Started;
         await stop.CancelAsync();
-        await display.Handled("stop requested");
+        display.Handled("stop requested");
         a.Release();
         var summary = await display.EndAsync();
 
@@ -185,12 +205,12 @@ public class SummaryTests
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 100, 20);
         await check.Started;
-        await display.Handled("load: running -> failed");
+        display.Handled("load: running -> failed");
         display.Clock.Advance(TimeSpan.FromSeconds(3));
         check.Release();
         var summary = await display.EndAsync();
 
-        var loadDetail = (await display.Run).Snapshot[load.Path].Detail;
+        var loadDetail = display.Finish().Snapshot[load.Path].Detail;
         summary.ShouldBe(
         [
             new string('─', 100),
@@ -212,49 +232,46 @@ public class SummaryTests
     [Test]
     public async Task A_stopped_run_lists_each_cancelled_task_with_its_message_and_counts_the_tasks_it_never_reached()
     {
-        for (var repeat = 0; repeat < 50; repeat++)
+        var load = new StoppedBody(context =>
         {
-            var load = new StoppedBody(context =>
-            {
-                context.SetMessage("loaded 17 entities");
-                context.CancellationToken.ThrowIfCancellationRequested();
-            });
-            var store = new StoppedBody();
-            var slow = new PausedBody();
-            var builder = new GraphBuilder();
-            var loadTask = builder.Task("load", load.Body);
-            builder.Task("store", store.Body);
-            builder.Task("slow", slow.Body);
-            builder.Task("publish", _ => Task.CompletedTask).Requires(loadTask);
-            builder.Task("report", _ => Task.CompletedTask).After(loadTask);
-            using var stop = new CancellationTokenSource();
+            context.SetMessage("loaded 17 entities");
+            context.CancellationToken.ThrowIfCancellationRequested();
+        });
+        var store = new StoppedBody();
+        var slow = new PausedBody();
+        var builder = new GraphBuilder();
+        var loadTask = builder.Task("load", load.Body);
+        builder.Task("store", store.Body);
+        builder.Task("slow", slow.Body);
+        builder.Task("publish", _ => Task.CompletedTask).Requires(loadTask);
+        builder.Task("report", _ => Task.CompletedTask).After(loadTask);
+        using var stop = new CancellationTokenSource();
 
-            await using var display = await DisplayRun.StartAsync(builder.Build(), 100, 20, stop: stop.Token);
-            await load.Started;
-            await store.Started;
-            await slow.Started;
-            display.Clock.Advance(TimeSpan.FromSeconds(2));
-            await stop.CancelAsync();
-            await display.Handled("load: running -> cancelled");
-            await display.Handled("store: running -> cancelled");
+        await using var display = await DisplayRun.StartAsync(builder.Build(), 100, 20, stop: stop.Token);
+        await load.Started;
+        await store.Started;
+        await slow.Started;
+        display.Clock.Advance(TimeSpan.FromSeconds(2));
+        await stop.CancelAsync();
+        display.Handled("load: running -> cancelled");
+        display.Handled("store: running -> cancelled");
 
-            // The grace-period timer was started before the stop was published, so this ends the grace period.
-            display.Clock.Advance(TimeSpan.FromSeconds(30));
-            var summary = await display.EndAsync();
-            slow.Release();
+        // The grace-period timer was started before the stop was published, so this ends the grace period.
+        display.Clock.Advance(TimeSpan.FromSeconds(30));
+        var summary = await display.EndAsync();
+        slow.Release();
 
-            summary.ShouldBe(
-            [
-                new string('─', 100),
-                "Run stopped  32s",
-                "○ 1 ready  · 1 pending  ■ 3 cancelled",
-                "2 tasks were not reached",
-                "",
-                "Cancelled (3)",
-                "■ load  loaded 17 entities",
-                "■ store",
-                "■ slow  still running when the run stopped waiting",
-            ]);
-        }
+        summary.ShouldBe(
+        [
+            new string('─', 100),
+            "Run stopped  32s",
+            "○ 1 ready  · 1 pending  ■ 3 cancelled",
+            "2 tasks were not reached",
+            "",
+            "Cancelled (3)",
+            "■ load  loaded 17 entities",
+            "■ store",
+            "■ slow  still running when the run stopped waiting",
+        ]);
     }
 }

@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -5,7 +6,6 @@ namespace Dagline.Tests;
 
 public class SnapshotAnswerTests
 {
-    private const int _repeats = 50;
     private static readonly DateTimeOffset _runStart = new(2026, 11, 11, 4, 12, 0, TimeSpan.Zero);
 
     [Test]
@@ -55,28 +55,22 @@ public class SnapshotAnswerTests
                 await secondPoll.Body(context);
             }
         }).After(check);
-        var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(
+        // Scripted, so that every report the bodies make before they pause has been applied when the test reads the run.
+        var run = ScriptedRun.Start(
             builder.Build(),
-            new RunOptions
-            {
-                Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id),
-                TimeProvider = clock,
-                Reporters = [reporter],
-            });
-        var source = await reporter.Source;
-        await checking.Started;
+            new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id), TimeProvider = clock });
+        run.Pump();
         clock.Advance(TimeSpan.FromSeconds(5));
         checking.Release();
-        await Task.WhenAll(noisyWork.Started, quietWork.Started, firstPoll.Started, secondPoll.Started);
-        var midway = source.Current;
+        run.Pump();
+        var midway = run.Run.Current;
         clock.Advance(TimeSpan.FromSeconds(7));
         noisyWork.Release();
         quietWork.Release();
         firstPoll.Release();
         secondPoll.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.Zero);
 
         midway.Waiting.Select(task => task.Path).ShouldBe([pollA.Path, pollB.Path]);
         midway.Working.Select(task => task.Path).ShouldBe([noisy.Path, quiet.Path]);
@@ -156,29 +150,27 @@ public class SnapshotAnswerTests
     }
 
     [Test]
-    public async Task The_facts_of_a_stop_the_app_asked_for_say_the_app_asked()
+    public void The_facts_of_a_stop_the_app_asked_for_say_the_app_asked()
     {
-        for (var repeat = 0; repeat < _repeats; repeat++)
+        using var stop = new CancellationTokenSource();
+        var builder = new GraphBuilder();
+        builder.Task("load", async context =>
         {
-            using var stop = new CancellationTokenSource();
-            var builder = new GraphBuilder();
-            builder.Task("load", async context =>
-            {
-                await stop.CancelAsync();
-                await Task.Delay(Timeout.InfiniteTimeSpan, context.CancellationToken);
-            });
-            var reporter = new RecordingReporter();
+            // Cancel, not CancelAsync: its callbacks, the run's among them, run here on the pump and not on the thread pool.
+            stop.Cancel();
+            await Task.Delay(Timeout.InfiniteTimeSpan, context.CancellationToken);
+        });
+        var reporter = new RecordingReporter();
 
-            var result = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] }, cancellationToken: stop.Token);
+        var result = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] }, stop.Token).Finish(TimeSpan.Zero);
 
-            var requested = reporter.Events.ToList().FindIndex(runEvent => runEvent is StopRequested);
-            reporter.Snapshots[requested].Stop!.By.ShouldBe(StopRequester.App);
-            result.Snapshot.Stop!.By.ShouldBe(StopRequester.App);
-        }
+        var requested = reporter.Events.ToList().FindIndex(runEvent => runEvent is StopRequested);
+        reporter.Snapshots[requested].Stop!.By.ShouldBe(StopRequester.App);
+        result.Snapshot.Stop!.By.ShouldBe(StopRequester.App);
     }
 
     [Test]
-    public async Task Empty_text_a_task_reports_is_none_and_waiting_text_is_one_line()
+    public void Empty_text_a_task_reports_is_none_and_waiting_text_is_one_line()
     {
         var brokenWait = new PausedBody();
         var blankWait = new PausedBody();
@@ -211,13 +203,13 @@ public class SnapshotAnswerTests
         });
         var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        var source = await reporter.Source;
-        await Task.WhenAll(brokenWait.Started, blankWait.Started);
-        var waiting = source.Current;
+        // Scripted, so that both waits have been applied when the test reads the run.
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        run.Pump();
+        var waiting = run.Run.Current;
         brokenWait.Release();
         blankWait.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Snapshot[quiet.Path].Message.ShouldBeNull();
         result.Snapshot[retracted.Path].Message.ShouldBeNull();

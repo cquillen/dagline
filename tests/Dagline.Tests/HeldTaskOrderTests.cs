@@ -11,7 +11,7 @@ public class HeldTaskOrderTests
     [Test]
     public async Task A_held_task_still_held_by_a_second_full_limit_does_not_hold_up_a_task_behind_it()
     {
-        // Not repeated: every body that matters is paused and the test releases one at a time, so each start asserted on can
+        // Every body that matters is paused and the test releases one at a time, so each start asserted on can
         // happen at one point only.
         var firstLoad = new PausedBody();
         var export = new PausedBody();
@@ -53,7 +53,7 @@ public class HeldTaskOrderTests
     [Test]
     public async Task Held_tasks_not_reached_once_the_max_running_tasks_is_reached_start_when_a_task_holding_no_limit_settles()
     {
-        // Not repeated: every body is paused and the test releases one at a time, so each start asserted on can happen at one
+        // Every body is paused and the test releases one at a time, so each start asserted on can happen at one
         // point only.
         var firstLoad = new PausedBody();
         var secondLoad = new PausedBody();
@@ -107,7 +107,7 @@ public class HeldTaskOrderTests
     [Arguments(false)]
     public async Task A_limit_named_on_a_group_holds_back_the_tasks_beneath_it_as_one_named_on_each_task_does(bool namedOnTheGroup)
     {
-        // Not repeated: every body is paused and the test releases one at a time, so each start asserted on can happen at one
+        // Every body is paused and the test releases one at a time, so each start asserted on can happen at one
         // point only.
         var holder = new PausedBody();
         var firstLoad = new PausedBody();

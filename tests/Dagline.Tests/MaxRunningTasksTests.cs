@@ -1,45 +1,47 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
 
 public class MaxRunningTasksTests
 {
-    private const int _repeats = 50;
-
     [Test]
-    public async Task The_number_of_task_bodies_running_at_once_never_exceeds_the_max_running_tasks()
+    public void The_number_of_task_bodies_running_at_once_never_exceeds_the_max_running_tasks()
     {
         const int maxRunningTasks = 3;
-
-        for (var repeat = 0; repeat < _repeats; repeat++)
+        var bodies = Enumerable.Range(0, 20).Select(_ => new PausedBody()).ToList();
+        var builder = new GraphBuilder();
+        for (var shard = 1; shard <= 20; shard++)
         {
-            var bodies = new OverlappingBodies(expected: maxRunningTasks);
-            var builder = new GraphBuilder();
-            for (var shard = 1; shard <= 20; shard++)
-            {
-                builder.Task($"shard-{shard}", bodies.Body);
-            }
-
-            var reporter = new RecordingReporter();
-
-            var result = await Runner.RunAsync(
-                builder.Build(),
-                new RunOptions { Journal = Journal.None, MaxRunningTasks = maxRunningTasks, Reporters = [reporter] });
-
-            result.Outcome.ShouldBe(RunOutcome.Complete);
-            bodies.Highest.ShouldBe(maxRunningTasks);
-
-            // A body the run should not have started can begin after the others have left, and then it is not counted above.
-            // The snapshot handed with its start counts it whenever its body gets a thread.
-            reporter.Snapshots.Max(snapshot => snapshot.Counts[NodeStatus.Running]).ShouldBe(maxRunningTasks);
-            reporter.Snapshots.Max(snapshot => snapshot.RunningTasks.InUse).ShouldBe(maxRunningTasks);
+            builder.Task($"shard-{shard}", bodies[shard - 1].Body);
         }
+
+        var reporter = new RecordingReporter();
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, MaxRunningTasks = maxRunningTasks, Reporters = [reporter] });
+        run.Pump();
+
+        // Each body ends in turn, in declaration order, and each end lets exactly the next ready task start.
+        for (var ended = 0; ended < bodies.Count; ended++)
+        {
+            var running = Math.Min(maxRunningTasks, bodies.Count - ended);
+            bodies.Select(body => body.Started.IsCompleted).ShouldBe(
+                Enumerable.Range(0, bodies.Count).Select(index => index < ended + running));
+            run.Run.Current.RunningTasks.InUse.ShouldBe(running);
+            bodies[ended].Release();
+            run.Pump();
+        }
+
+        var result = run.Finish(TimeSpan.Zero);
+
+        result.Outcome.ShouldBe(RunOutcome.Complete);
+        reporter.Snapshots.Max(snapshot => snapshot.Counts[NodeStatus.Running]).ShouldBe(maxRunningTasks);
+        reporter.Snapshots.Max(snapshot => snapshot.RunningTasks.InUse).ShouldBe(maxRunningTasks);
     }
 
     [Test]
     public async Task Whenever_a_task_settles_the_next_ready_task_in_declaration_order_starts()
     {
-        // Not repeated: every body is paused and the test releases one at a time, so the events asserted can come in one order only.
+        // Every body is paused and the test releases one at a time, so the events asserted can come in one order only.
         var bodies = Enumerable.Range(0, 4).Select(_ => new PausedBody()).ToList();
         var builder = new GraphBuilder();
         builder.Task("shard-1", bodies[0].Body);
@@ -79,7 +81,7 @@ public class MaxRunningTasksTests
     [Test]
     public async Task A_task_that_has_just_become_ready_starts_before_a_held_task_later_in_declaration_order()
     {
-        // Not repeated: a max running tasks of 1 lets one body run at a time, so the events can come in one order only.
+        // A max running tasks of 1 lets one body run at a time, so the events can come in one order only.
         var builder = new GraphBuilder();
         var prepare = builder.Task("prepare", _ => Task.CompletedTask);
         builder.Task("publish", _ => Task.CompletedTask).Requires(prepare);
@@ -111,7 +113,7 @@ public class MaxRunningTasksTests
     [Test]
     public async Task With_a_max_running_tasks_of_one_the_ready_tasks_run_one_at_a_time_in_declaration_order()
     {
-        // Not repeated: a max running tasks of 1 lets one body run at a time, so the events can come in one order only.
+        // A max running tasks of 1 lets one body run at a time, so the events can come in one order only.
         var builder = new GraphBuilder();
         builder.Task("shard-1", _ => Task.CompletedTask);
         builder.Task("shard-2", _ => Task.CompletedTask);

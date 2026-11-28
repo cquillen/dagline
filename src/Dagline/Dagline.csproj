@@ -11,7 +11,7 @@
   </ItemGroup>
 
   <!-- The two openings into the core's internals (CODING_STANDARDS.md): the never-packed shared test support, for its two test hooks,
-       and the core's own tests, for the step core's count of slot tries alone. -->
+       and the core's own tests, for the step core's count of slot tries and its effect lists. -->
   <ItemGroup>
     <InternalsVisibleTo Include="Dagline.TestSupport" />
     <InternalsVisibleTo Include="Dagline.Tests" />

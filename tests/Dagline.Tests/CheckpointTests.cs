@@ -1,10 +1,10 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
 
 public class CheckpointTests
 {
-    private const int _repeats = 50;
 
     [Test]
     public async Task A_checkpoint_saved_by_a_task_that_then_fails_is_handed_back_in_the_next_run()
@@ -298,80 +298,70 @@ public class CheckpointTests
     }
 
     [Test]
-    [NotInParallel(DiskHeavy.Key)]
     public async Task A_save_made_during_the_grace_period_succeeds_and_is_handed_back_in_the_next_run()
     {
-        for (var repeat = 0; repeat < _repeats; repeat++)
+        using var temporary = new TemporaryDirectory();
+        var firstRun = true;
+        var handedBack = new List<string>();
+        var builder = new GraphBuilder();
+        var export = builder.Task("export", async context =>
         {
-            using var temporary = new TemporaryDirectory();
-            var firstRun = true;
-            using var stop = new CancellationTokenSource();
-            var handedBack = new List<string>();
-            var builder = new GraphBuilder();
-            var export = builder.Task("export", async context =>
+            handedBack.Add(context.Checkpoint);
+            if (firstRun)
             {
-                handedBack.Add(context.Checkpoint);
-                if (firstRun)
+                var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                using (context.CancellationToken.Register(() => stopped.TrySetResult()))
                 {
-                    await stop.CancelAsync();
-                    var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                    using (context.CancellationToken.Register(() => stopped.TrySetResult()))
-                    {
-                        await stopped.Task;
-                    }
-
-                    await context.SaveCheckpointAsync("job-17", CancellationToken.None);
-                    context.CancellationToken.ThrowIfCancellationRequested();
+                    await stopped.Task;
                 }
-            });
-            var graph = builder.Build();
 
-            var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) }, cancellationToken: stop.Token);
-            firstRun = false;
-            await Runner.RunAsync(graph, new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
+                await context.SaveCheckpointAsync("job-17", CancellationToken.None);
+                context.CancellationToken.ThrowIfCancellationRequested();
+            }
+        });
+        var graph = builder.Build();
+        var run = ScriptedRun.Start(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
+        run.Pump();
 
-            first.Snapshot[export.Path].Status.ShouldBe(NodeStatus.Cancelled);
-            handedBack.ShouldBe(["", "job-17"]);
-        }
+        run.Run.Stop();
+        var first = run.Finish(TimeSpan.Zero);
+        firstRun = false;
+        await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
+
+        first.Snapshot[export.Path].Status.ShouldBe(NodeStatus.Cancelled);
+        handedBack.ShouldBe(["", "job-17"]);
     }
 
     [Test]
-    [NotInParallel(DiskHeavy.Key)]
     public async Task A_save_or_clearing_after_the_run_has_let_go_of_the_task_throws_and_is_not_handed_back()
     {
-        for (var repeat = 0; repeat < _repeats; repeat++)
+        using var temporary = new TemporaryDirectory();
+        var export = new PausedBody();
+        var builder = new GraphBuilder();
+        var exportTask = builder.Task("export", export.Body);
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path), GracePeriod = TimeSpan.Zero });
+        run.Pump();
+
+        var context = await export.Started;
+        var saving = context.SaveCheckpointAsync("job-17");
+        run.Pump();
+        await saving;
+        run.Run.Stop();
+        var first = run.Finish(TimeSpan.Zero);
+        await Should.ThrowAsync<InvalidOperationException>(context.SaveCheckpointAsync("job-18"));
+        await Should.ThrowAsync<InvalidOperationException>(context.ClearCheckpointAsync());
+        var handedBack = "";
+        var again = new GraphBuilder();
+        again.Task("export", nextContext =>
         {
-            using var temporary = new TemporaryDirectory();
-            var export = new PausedBody();
-            var builder = new GraphBuilder();
-            var exportTask = builder.Task("export", export.Body);
-            var graph = builder.Build();
-            using var stop = new CancellationTokenSource();
+            handedBack = nextContext.Checkpoint;
+            return Task.CompletedTask;
+        });
+        await Runner.RunAsync(again.Build(), new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
 
-            var run = Runner.RunAsync(
-                graph,
-                new RunOptions { Journal = Journal.New(temporary.Path), GracePeriod = TimeSpan.Zero },
-                cancellationToken: stop.Token);
-            var context = await export.Started;
-            await context.SaveCheckpointAsync("job-17");
-            await stop.CancelAsync();
-            var first = await run;
-            await Should.ThrowAsync<InvalidOperationException>(context.SaveCheckpointAsync("job-18"));
-            await Should.ThrowAsync<InvalidOperationException>(context.ClearCheckpointAsync());
-            export.Release();
-            var handedBack = "";
-            var again = new GraphBuilder();
-            again.Task("export", nextContext =>
-            {
-                handedBack = nextContext.Checkpoint;
-                return Task.CompletedTask;
-            });
-            await Runner.RunAsync(again.Build(), new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
-
-            first.Snapshot[exportTask.Path].Status.ShouldBe(NodeStatus.Cancelled);
-            context.Checkpoint.ShouldBe("job-17");
-            handedBack.ShouldBe("job-17");
-        }
+        first.Snapshot[exportTask.Path].Status.ShouldBe(NodeStatus.Cancelled);
+        context.Checkpoint.ShouldBe("job-17");
+        handedBack.ShouldBe("job-17");
     }
 
     [Test]

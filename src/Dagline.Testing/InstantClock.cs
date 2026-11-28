@@ -21,14 +21,25 @@ namespace Dagline.Testing;
 /// firing and spin.
 /// </para>
 /// <para>
+/// A run measures its <see cref="RunOptions.ReporterWait"/> on its clock, so on this clock a limited reporter wait runs out as soon
+/// as the thread pool runs its timer, moving the time forward by the wait: whether a reporter is still busy by then, and so dropped,
+/// is a race. Set the reporter wait to <see cref="Timeout.InfiniteTimeSpan"/> to let every reporter finish. A run with no busy
+/// reporter at its end makes no timer for it, and once the guard is passed a run that does need one still returns its result, each
+/// reporter dropped then carrying the <see cref="ClockGuardException"/>. The grace period after a stop is measured on the clock
+/// too: a limited one runs out as soon as the thread pool runs its timer, and once the guard is passed a stop with tasks still
+/// running ends the grace period at once, the run letting go of them, and still returns its result.
+/// </para>
+/// <para>
 /// The clock is safe to use from several threads at once.
 /// </para>
 /// </remarks>
 public sealed class InstantClock : TimeProvider
 {
-    private static readonly DateTimeOffset _start = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    /// <summary>The instant every clock of the package starts at: midnight UTC on 1 January 2000.</summary>
+    internal static readonly DateTimeOffset Start = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-    private static readonly TimeSpan _defaultGuard = TimeSpan.FromDays(7);
+    /// <summary>The guard of a clock made with none: 7 days.</summary>
+    internal static readonly TimeSpan DefaultGuard = TimeSpan.FromDays(7);
 
     private static readonly TimeSpan _maxTime = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
@@ -47,7 +58,7 @@ public sealed class InstantClock : TimeProvider
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="guard"/> is zero or less.</exception>
     public InstantClock(TimeSpan? guard = null)
     {
-        _guard = guard ?? _defaultGuard;
+        _guard = guard ?? DefaultGuard;
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(_guard, TimeSpan.Zero, nameof(guard));
     }
 
@@ -59,7 +70,7 @@ public sealed class InstantClock : TimeProvider
 
     /// <summary>The clock's current time: its fixed starting instant plus all the time its timers have moved it forward.</summary>
     /// <returns>The current time, in UTC.</returns>
-    public override DateTimeOffset GetUtcNow() => _start + Elapsed;
+    public override DateTimeOffset GetUtcNow() => Start + Elapsed;
 
     /// <summary>
     /// A timestamp of the clock's current time, in ticks of <see cref="TimestampFrequency"/>. It counts the same time as
@@ -100,14 +111,22 @@ public sealed class InstantClock : TimeProvider
     }
 
     /// <exception cref="ClockGuardException">More fake time than the clock's guard has passed since the clock was made.</exception>
-    internal void ThrowIfPastGuard()
+    internal void ThrowIfPastGuard() => ThrowIfPast(Elapsed, _guard);
+
+    /// <exception cref="ClockGuardException"><paramref name="elapsed"/> is more than <paramref name="guard"/>.</exception>
+    internal static void ThrowIfPast(TimeSpan elapsed, TimeSpan guard)
     {
-        var elapsed = Elapsed;
-        if (elapsed > _guard)
+        if (elapsed > guard)
         {
-            throw new ClockGuardException(elapsed, _guard);
+            throw new ClockGuardException(elapsed, guard);
         }
     }
+
+    /// <summary>
+    /// Whether a timer with <paramref name="period"/> fires again after each firing: a period of zero or infinite makes a timer
+    /// that fires once.
+    /// </summary>
+    internal static bool IsPeriodic(TimeSpan period) => period != Timeout.InfiniteTimeSpan && period != TimeSpan.Zero;
 
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="dueTime"/> or <paramref name="period"/> is outside the range <see cref="TimeProvider.System"/> accepts.
@@ -187,7 +206,7 @@ public sealed class InstantClock : TimeProvider
             }
 
             callback(state);
-            if (period != Timeout.InfiniteTimeSpan && period != TimeSpan.Zero)
+            if (IsPeriodic(period))
             {
                 Queue(schedule, period, period);
             }

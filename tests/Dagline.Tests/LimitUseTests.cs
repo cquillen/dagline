@@ -4,7 +4,7 @@ namespace Dagline.Tests;
 
 public class LimitUseTests
 {
-    // None of these tests is repeated, because none has a race. In each, either the test pauses the bodies and reads the snapshot
+    // None of these tests has a race. In each, either the test pauses the bodies and reads the snapshot
     // while nothing can change, or a max running tasks or a limit of 1 lets one body run at a time, so the events can come in one order only.
     // The last two assert on what a snapshot names, not on what ran at once.
 

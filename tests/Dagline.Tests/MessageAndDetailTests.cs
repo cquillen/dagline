@@ -1,3 +1,5 @@
+using Dagline.Testing;
+
 namespace Dagline.Tests;
 
 public class MessageAndDetailTests
@@ -94,5 +96,31 @@ public class MessageAndDetailTests
         succeeded.Message.ShouldBeNull();
         succeeded.Detail.ShouldBeEmpty();
         succeeded.Warnings.ShouldBeEmpty();
+    }
+
+    [Test]
+    public void Detail_lines_beyond_the_kept_show_as_omitted_in_the_current_snapshot_with_nothing_else_reported()
+    {
+        var more = new TaskCompletionSource();
+        var ends = new TaskCompletionSource();
+        var builder = new GraphBuilder();
+        var load = builder.Task("load", async context =>
+        {
+            context.AddDetail([.. Enumerable.Range(1, 100).Select(entity => $"entity {entity}: missing owner")]);
+            await more.Task;
+            context.AddDetail("entity 101: missing owner", "entity 102: missing owner");
+            await ends.Task;
+        });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None });
+        run.Pump();
+        run.Run.Current[load.Path].Detail.Count.ShouldBe(100);
+
+        more.SetResult();
+        run.Pump();
+
+        run.Run.Current[load.Path].Status.ShouldBe(NodeStatus.Running);
+        run.Run.Current[load.Path].DetailOmitted.ShouldBe(2);
+        ends.SetResult();
+        run.Finish(TimeSpan.Zero).Snapshot[load.Path].DetailOmitted.ShouldBe(2);
     }
 }

@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 using Spectre.Console;
@@ -60,7 +61,7 @@ public class ChoosingTests
     }
 
     [Test]
-    public async Task The_choice_is_made_once_when_the_reporter_handles_run_started()
+    public void The_choice_is_made_once_when_the_reporter_handles_run_started()
     {
         var work = new PausedBody();
         var builder = new GraphBuilder();
@@ -68,15 +69,15 @@ public class ChoosingTests
         using var console = new TestConsole().Size(new Size(80, 24)).EmitAnsiSequences();
         console.Profile.Capabilities.Ansi = true;
         using var writer = new StringWriter();
-        var reporter = new WatchedReporter(SpectreReporter.Create(new SpectreOptions { PlainText = writer, Console = console }));
+        var reporter = SpectreReporter.Create(new SpectreOptions { PlainText = writer, Console = console });
 
         // Only what the console accepts when the run starts counts, not what it accepted when the reporter was made.
         console.Profile.Capabilities.Ansi = false;
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        await reporter.Handled("work: ready -> running");
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        run.Pump();
         console.Profile.Capabilities.Ansi = true;
         work.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.FromSeconds(10));
 
         result.ReporterErrors.ShouldBeEmpty();
         console.Output.ShouldBeEmpty();
@@ -85,22 +86,21 @@ public class ChoosingTests
     }
 
     [Test]
-    public async Task The_plain_text_reporter_uses_the_options_clock()
+    public void The_plain_text_reporter_uses_the_options_clock()
     {
         var work = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("work", work.Body);
         var clock = new FakeTimeProvider(DisplayRun.RunStart);
         using var writer = new StringWriter();
-        var reporter = new WatchedReporter(
-            SpectreReporter.Create(new SpectreOptions { PlainText = writer, Display = DisplayMode.Never, TimeProvider = clock }));
+        var reporter = SpectreReporter.Create(new SpectreOptions { PlainText = writer, Display = DisplayMode.Never, TimeProvider = clock });
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter] });
-        await reporter.Handled("work: ready -> running");
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter] });
+        run.Pump();
         clock.Advance(TimeSpan.FromMinutes(1));
         var printed = writer.ToString();
         work.Release();
-        await run;
+        run.Finish(TimeSpan.FromSeconds(10));
 
         printed.ShouldContain("2026-11-11T04:13:00Z tasks: 1 running");
     }

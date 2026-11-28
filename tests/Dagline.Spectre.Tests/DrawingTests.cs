@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Dagline.TestSupport;
 
 namespace Dagline.Spectre.Tests;
@@ -15,7 +14,7 @@ public class DrawingTests
         await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24);
         var during = display.Screen;
         work.Release();
-        await display.Run;
+        display.Finish();
         var after = display.Screen;
 
         during.OnAlternateScreen.ShouldBeTrue();
@@ -44,7 +43,7 @@ public class DrawingTests
         display.Clock.Advance(DisplayRun.RedrawInterval);
         var afterThree = display.Screen.Frames;
         work.Release();
-        await display.Run;
+        display.Finish();
         var written = display.Console.Output.Length;
         display.Clock.Advance(DisplayRun.RedrawInterval * 8);
 
@@ -61,20 +60,13 @@ public class DrawingTests
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24, holdBefore: "work: pending -> ready");
         var first = display.LastFrame;
-        IReadOnlyList<string> frame;
-        var waited = Stopwatch.StartNew();
-        do
-        {
-            waited.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(30), "no frame showed the task succeeded");
-            frame = display.NextFrame();
-            await Task.Yield();
-        }
-        while (!frame[0].Contains("100%", StringComparison.Ordinal));
+        var frame = display.NextFrame();
 
         display.ReleaseHeld();
-        await display.Run;
+        display.Finish();
 
         first[0].ShouldContain(" 0%");
+        frame[0].ShouldContain("100%");
         frame[2].ShouldStartWith("✓ 1 ");
     }
 
@@ -92,7 +84,7 @@ public class DrawingTests
         var narrow = display.NextFrame();
         var screen = display.Screen;
         work.Release();
-        await display.Run;
+        display.Finish();
 
         wide[1].Length.ShouldBe(80);
         narrow.Count.ShouldBe(2);
@@ -117,11 +109,11 @@ public class DrawingTests
         var options = new RunOptions { Journal = Journal.None, MaxRunningTasks = 96 };
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), width, height, options);
-        await display.Handled("validate/second: pending -> blocked");
+        display.Handled("validate/second: pending -> blocked");
         var frame = display.NextFrame();
         var screen = display.Screen;
         working.Release();
-        await display.Run;
+        display.Finish();
 
         frame.Count.ShouldBeLessThanOrEqualTo(height);
         frame.ShouldAllBe(line => line.Length <= width);

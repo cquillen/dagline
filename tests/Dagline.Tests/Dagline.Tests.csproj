@@ -5,6 +5,10 @@
     <ProjectReference Include="..\Dagline.TestSupport\Dagline.TestSupport.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+  </ItemGroup>
+
   <!-- Journals as earlier releases wrote them, which every later Dagline must still read. -->
   <ItemGroup>
     <None Include="CompatibilityJournals\*.journal" CopyToOutputDirectory="PreserveNewest" />

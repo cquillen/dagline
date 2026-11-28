@@ -11,22 +11,20 @@ namespace Dagline;
 /// </para>
 /// <para>
 /// A report, an opened waiting scope and a closed waiting scope apply only while the task is running. On a task that is not running,
-/// such as one the run has let go of, each is ignored and gives <see langword="null"/>. A change of checkpoint on such a task throws instead.
+/// such as one the run has let go of, each is ignored and gives <see langword="null"/>. A change of checkpoint on such a task is refused
+/// by the run, as <see cref="CheckpointChangeRefusal"/> answers.
 /// </para>
 /// <para>
 /// It holds the task's data itself, and makes a <see cref="NodeSnapshot"/> of it for each change without keeping one.
 /// An instance lives as long as its run, and one that held on to its latest snapshot would point from a long-lived object
 /// at a new one with every change, which makes the garbage collector collect an older generation far more often.
 /// </para>
-/// <para>It is not thread-safe: the run calls it under its lock.</para>
+/// <para>It is not thread-safe: only the run's loop calls it, one input at a time (ADR 0015).</para>
 /// </remarks>
 /// <param name="task">The task this is an instance of.</param>
 /// <param name="checkpoint">The checkpoint the journal hands back to the task, or empty for none.</param>
 internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
 {
-    /// <summary>How many warnings, and separately how many detail lines, are kept for one task. The rest are counted.</summary>
-    private const int _kept = 100;
-
     private bool _failureReported;
     private int _openWaitingScopes;
 
@@ -37,6 +35,8 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     private int _detailOmitted;
     private IReadOnlyList<string> _warnings = [];
     private int _warningsOmitted;
+    private int _warningsBeyondKeptTaken;
+    private int _detailBeyondKeptTaken;
     private string? _statusText;
     private long? _count;
     private long? _total;
@@ -73,10 +73,10 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     // Each report checks this itself: a helper that took the report as a lambda cost every report a closure.
     private bool IsRunning => Status is NodeStatus.Running;
 
-    /// <summary>The task as a snapshot shows it now. Each call makes a new one.</summary>
     /// <summary>How many warnings the task has added: those kept and those only counted.</summary>
     public int WarningCount => _warnings.Count + _warningsOmitted;
 
+    /// <summary>The task as a snapshot shows it now. Each call makes a new one.</summary>
     public NodeSnapshot ToNodeSnapshot() => new(task, Status, TaskCounts.OfOneTask(Status, waiting: _waitingSince is not null, _isEarlierSuccess))
     {
         Failure = _failure,
@@ -105,6 +105,25 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
         _started = now;
 
         return Moved(from, now);
+    }
+
+    /// <summary>
+    /// Moves a task that has just started back to ready, with no start time, as though it had never started: the
+    /// write that recorded its start failed before its body started. The one move back a status makes.
+    /// </summary>
+    /// <returns>
+    /// The task as it is now, with a move from running to ready that the run never publishes, so that the counts it is in move back.
+    /// </returns>
+    public TaskChange StayReady(DateTimeOffset now)
+    {
+        if (Status is not NodeStatus.Running)
+        {
+            throw new InvalidOperationException($"The task '{task.Path}' cannot stay ready: it is {Status}, not running.");
+        }
+
+        Status = NodeStatus.Ready;
+        _started = null;
+        return Moved(NodeStatus.Running, now);
     }
 
     /// <summary>Settles a pending task as blocked by the failed task at <paramref name="cause"/>.</summary>
@@ -150,52 +169,53 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     }
 
     /// <summary>
-    /// Sets the status text of the task's progress, as given, or clears it when the text is empty. Progress is never an event.
+    /// Takes a task's progress as its sample held it when frozen: progress is a sample and not a report
+    /// the instance is given (ADR 0015). Progress is never an event.
     /// </summary>
-    public TaskChange? SetStatusText(string? text)
+    public void TakeProgress(in ProgressSample progress)
     {
-        if (!IsRunning)
-        {
-            return null;
-        }
-
-        // Kept as given, line breaks included: measured on #98, making it one line here cost a task that reports progress in a
-        // tight loop about a tenth more time, so each reporter flattens it as it prints.
-        _statusText = string.IsNullOrEmpty(text) ? null : text;
-
-        return Changed();
-    }
-
-    /// <summary>Sets the count of the task's progress, and the total it counts towards. Progress is never an event.</summary>
-    public TaskChange? SetCount(long current, long? total)
-    {
-        if (!IsRunning)
-        {
-            return null;
-        }
-
-        _count = current;
-        _total = total;
-
-        return Changed();
+        _statusText = progress.StatusText;
+        _count = progress.Count;
+        _total = progress.Total;
     }
 
     /// <summary>
-    /// Adds a warning, as one line, while the task has fewer than the number kept, and produces <see cref="WarningAdded"/>.
-    /// A warning beyond the number kept is only counted, and produces nothing.
+    /// Takes the counts of warnings and detail lines beyond the kept from the task's sample: they are
+    /// counted on the task's side (ADR 0015). A count is taken only once every kept line of its kind has been applied, so a node
+    /// never shows lines omitted before it lists the kept ones. Each adds to what is omitted: an unexpected failure's lines are
+    /// counted here too, as the task settles.
+    /// </summary>
+    /// <returns>Whether either count changed what the task holds.</returns>
+    public bool TakeCountsBeyondKept(CountsBeyondKept counts)
+    {
+        var (warnings, detail) = counts;
+        var changed = false;
+        if (_warnings.Count >= TaskSample.Kept && warnings != _warningsBeyondKeptTaken)
+        {
+            _warningsOmitted += warnings - _warningsBeyondKeptTaken;
+            _warningsBeyondKeptTaken = warnings;
+            changed = true;
+        }
+
+        if (_detail.Count >= TaskSample.Kept && detail != _detailBeyondKeptTaken)
+        {
+            _detailOmitted += detail - _detailBeyondKeptTaken;
+            _detailBeyondKeptTaken = detail;
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// Adds a warning that is kept, as one line, and produces <see cref="WarningAdded"/>. Only a kept warning reaches the instance:
+    /// the task's sample decides which are kept and counts the rest.
     /// </summary>
     public TaskChange? Warn(string warning, DateTimeOffset now)
     {
         if (!IsRunning)
         {
             return null;
-        }
-
-        if (_warnings.Count >= _kept)
-        {
-            _warningsOmitted++;
-
-            return Changed();
         }
 
         var kept = LineBreaks.OneLine(warning);
@@ -288,31 +308,25 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     }
 
     /// <summary>
-    /// Replaces the task's checkpoint with <paramref name="text"/>, which clears it when empty. Unlike a report, it throws on a task
-    /// that is not running, since a caller must never believe a checkpoint was kept when it was not.
+    /// What refuses a change of the task's checkpoint now: <see langword="null"/> while it is running, and otherwise the exception
+    /// to answer the change with, since the task has settled, or the run has let go of it.
     /// </summary>
-    /// <returns>
-    /// <see langword="false"/> when nothing changed because the task cleared a checkpoint it did not have; <see langword="true"/> otherwise,
-    /// a save of the text it already had included.
-    /// </returns>
-    /// <exception cref="InvalidOperationException">The task is not running: it has settled, or the run has let go of it.</exception>
-    public bool ChangeCheckpoint(string text)
-    {
-        if (!IsRunning)
-        {
-            throw new InvalidOperationException(
-                $"The task '{task.Path}' cannot change its checkpoint: it is {NameText.Of(Status)}, "
-                + "so the run no longer keeps anything it does. A task changes its checkpoint only while it is running.");
-        }
+    public InvalidOperationException? CheckpointChangeRefusal() => IsRunning
+        ? null
+        : CheckpointSave.RefusalOf(task, $"it is {NameText.Of(Status)}, so the run no longer keeps anything it does");
 
-        if (text.Length == 0 && Checkpoint.Length == 0)
-        {
-            return false;
-        }
+    /// <summary>
+    /// Whether <paramref name="text"/> would change the task's checkpoint: <see langword="false"/> only for a clearing of a checkpoint
+    /// it does not have.
+    /// </summary>
+    public bool IsCheckpointChangedBy(string text) => text.Length > 0 || Checkpoint.Length > 0;
 
-        Checkpoint = text;
-        return true;
-    }
+    /// <summary>
+    /// Replaces the task's checkpoint with <paramref name="text"/>, which clears it when empty. The run calls it only once the save is
+    /// made: after it has checked the save against <see cref="CheckpointChangeRefusal"/> and <see cref="IsCheckpointChangedBy"/>,
+    /// and its entry has been written.
+    /// </summary>
+    public void ChangeCheckpoint(string text) => Checkpoint = text;
 
     private TaskChange EndWaiting(DateTimeOffset now)
     {
@@ -376,7 +390,7 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     private void AddDetailLines(IEnumerable<string> texts)
     {
         string[] lines = [.. texts.SelectMany(LineBreaks.Lines)];
-        var kept = Math.Min(lines.Length, _kept - _detail.Count);
+        var kept = Math.Min(lines.Length, TaskSample.Kept - _detail.Count);
 
         _detail = [.. _detail, .. lines.Take(kept)];
         _detailOmitted += lines.Length - kept;

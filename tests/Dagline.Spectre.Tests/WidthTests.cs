@@ -27,14 +27,14 @@ public class WidthTests
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 20, options);
         await totals.Started;
-        await display.Handled("waiting process/shard-02/extract-the-whole-history: external job 48067 running on the remote side, queued behind others");
-        await display.Handled("validate/shard-04/tenant-035/broken-beyond-repair-entirely: running -> failed");
+        display.Handled("waiting process/shard-02/extract-the-whole-history: external job 48067 running on the remote side, queued behind others");
+        display.Handled("validate/shard-04/tenant-035/broken-beyond-repair-entirely: running -> failed");
         display.Clock.Advance(TimeSpan.FromMinutes(27) - DisplayRun.RedrawInterval);
         var frame = display.NextFrame();
         var screen = display.Screen;
         totals.Release();
         extract.Release();
-        await display.Run;
+        display.Finish();
 
         screen.Overflowed.ShouldBeFalse();
         frame.ShouldAllBe(line => line.Length <= 60);

@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -29,24 +30,28 @@ public class TaskContextTests
     }
 
     [Test]
-    public async Task A_delay_a_task_takes_on_the_clock_of_the_run_ends_when_the_test_advances_that_clock()
+    public void A_delay_a_task_takes_on_the_clock_of_the_run_ends_when_the_test_advances_that_clock()
     {
         var clock = new FakeTimeProvider();
         var builder = new GraphBuilder();
         builder.Task("prepare", context => Task.Delay(TimeSpan.FromMinutes(1), context.TimeProvider));
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock });
-        await clock.AdvanceUntilAsync(run, TimeSpan.FromSeconds(10));
-        var result = await run;
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, TimeProvider = clock });
+        run.Pump();
+
+        clock.Advance(TimeSpan.FromMinutes(1));
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         var prepare = result.Snapshot.Nodes[0];
-        (prepare.Settled!.Value - prepare.Started!.Value).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMinutes(1));
+        (prepare.Settled!.Value - prepare.Started!.Value).ShouldBe(TimeSpan.FromMinutes(1));
     }
 
     [Test]
     public async Task A_context_called_from_several_threads_at_once_loses_no_report()
     {
+        // A test of thread safety, not of an order: every interleaving of the threads must give the same result, and the run is
+        // repeated only to make likelier the interleaving that a missing lock would show.
         const int repeats = 50;
         const int threads = 4;
         const int reportsOfEachThread = 25;
