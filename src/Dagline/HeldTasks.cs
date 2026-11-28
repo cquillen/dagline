@@ -160,15 +160,22 @@ internal sealed class HeldTasks
     /// <summary>Ends a walk: a limit still counts as given back only while sets wait under it, so that the next walk offers them.</summary>
     public void EndWalk()
     {
-        foreach (var limit in _givenBack)
+        var kept = 0;
+        for (var i = 0; i < _givenBack.Count; i++)
         {
+            var limit = _givenBack[i];
             if (_waitingUnder[limit].Count == 0)
             {
                 _isGivenBack[limit] = false;
             }
+
+            if (_isGivenBack[limit])
+            {
+                _givenBack[kept++] = limit;
+            }
         }
 
-        _givenBack.RemoveAll(limit => !_isGivenBack[limit]);
+        _givenBack.RemoveRange(kept, _givenBack.Count - kept);
     }
 
     private void Wait(int limitSet, int limit)
