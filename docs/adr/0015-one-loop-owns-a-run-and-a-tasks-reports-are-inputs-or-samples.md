@@ -32,3 +32,7 @@ Four rules follow.
 - Inputs already queued may share one flush, with no change to what is durable before what. The first version writes as each step asks.
 - A test of a stop, a drain, the grace period or a limit states the order of happenings it means and is run once. Repeating a run to sample orders is no longer how a race is tested. The order of a step's effects is tested on the core directly, which has no thread, no clock and no await.
 - `Dagline.Testing` offers a run that a consumer's test scripts. It is exact for a body that awaits only what the test, the test's clock or the run completes. For any other body it can only pump until a condition holds, waiting in real time.
+
+## Amendment
+
+Spec #139 has the loop read the run's clock once for each input it takes. It does so for every input but the message, detail lines and a reported failure. Those are never events and carry no time, so a task that reports them often leaves the clock alone, and no event takes its time from them. Every input that can begin an event reads the clock once, as do the inputs the loop reads for itself, such as the reporters being done.
