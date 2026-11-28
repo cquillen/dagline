@@ -11,7 +11,8 @@ namespace Dagline;
 /// </para>
 /// <para>
 /// A report, an opened waiting scope and a closed waiting scope apply only while the task is running. On a task that is not running,
-/// such as one the run has let go of, each is ignored and gives <see langword="null"/>. A change of checkpoint on such a task throws instead.
+/// such as one the run has let go of, each is ignored and gives <see langword="null"/>. A change of checkpoint on such a task is refused
+/// by the run, as <see cref="CheckpointChangeRefusal"/> answers.
 /// </para>
 /// <para>
 /// It holds the task's data itself, and makes a <see cref="NodeSnapshot"/> of it for each change without keeping one.
@@ -315,34 +316,16 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
 
     /// <summary>
     /// Whether <paramref name="text"/> would change the task's checkpoint: <see langword="false"/> only for a clearing of a checkpoint
-    /// it does not have, as <see cref="ChangeCheckpoint"/> answers.
+    /// it does not have.
     /// </summary>
     public bool IsCheckpointChangedBy(string text) => text.Length > 0 || Checkpoint.Length > 0;
 
     /// <summary>
-    /// Replaces the task's checkpoint with <paramref name="text"/>, which clears it when empty. Unlike a report, it throws on a task
-    /// that is not running, since a caller must never believe a checkpoint was kept when it was not.
+    /// Replaces the task's checkpoint with <paramref name="text"/>, which clears it when empty. The run calls it only once the save is
+    /// made: after it has checked the save against <see cref="CheckpointChangeRefusal"/> and <see cref="IsCheckpointChangedBy"/>,
+    /// and its entry has been written.
     /// </summary>
-    /// <returns>
-    /// <see langword="false"/> when nothing changed because the task cleared a checkpoint it did not have; <see langword="true"/> otherwise,
-    /// a save of the text it already had included.
-    /// </returns>
-    /// <exception cref="InvalidOperationException">The task is not running: it has settled, or the run has let go of it.</exception>
-    public bool ChangeCheckpoint(string text)
-    {
-        if (CheckpointChangeRefusal() is { } refusal)
-        {
-            throw refusal;
-        }
-
-        if (text.Length == 0 && Checkpoint.Length == 0)
-        {
-            return false;
-        }
-
-        Checkpoint = text;
-        return true;
-    }
+    public void ChangeCheckpoint(string text) => Checkpoint = text;
 
     private TaskChange EndWaiting(DateTimeOffset now)
     {
