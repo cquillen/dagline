@@ -155,7 +155,8 @@ public class SnapshotAnswerTests
         var builder = new GraphBuilder();
         builder.Task("load", async context =>
         {
-            await stop.CancelAsync();
+            // Cancel, not CancelAsync: its callbacks, the run's among them, run here on the pump and not on the thread pool.
+            stop.Cancel();
             await Task.Delay(Timeout.InfiniteTimeSpan, context.CancellationToken);
         });
         var reporter = new RecordingReporter();
