@@ -236,6 +236,32 @@ public class ScriptedRunTests
     }
 
     [Test]
+    public void A_task_whose_continuation_is_queued_to_the_host_stays_incomplete_until_the_bodies_are_pumped()
+    {
+        // Why a test must not block on such a task: only a pump of the bodies runs the continuation that completes it.
+        var gate = new TaskCompletionSource();
+        var movedOn = new TaskCompletionSource();
+        var builder = new GraphBuilder();
+        builder.Task("task", async _ =>
+        {
+            await gate.Task;
+            movedOn.SetResult();
+        });
+        var scripted = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None });
+        scripted.Pump();
+
+        gate.SetResult();
+        movedOn.Task.IsCompleted.ShouldBeFalse();
+        scripted.PumpLoop();
+        scripted.PumpReporters();
+        movedOn.Task.IsCompleted.ShouldBeFalse();
+
+        scripted.PumpBodies().ShouldBe(1);
+        movedOn.Task.IsCompleted.ShouldBeTrue();
+        scripted.Finish(_limit).Outcome.ShouldBe(RunOutcome.Complete);
+    }
+
+    [Test]
     public void A_body_that_awaits_a_task_the_test_completes_with_ConfigureAwait_false_stays_on_the_pump()
     {
         var gate = new TaskCompletionSource();
