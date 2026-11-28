@@ -152,11 +152,17 @@ internal sealed class JournalFile : IDisposable
         }
     }
 
-    /// <summary>Closes the file and lets go of the journal, so that a later run can continue it at once.</summary>
+    /// <summary>Closes the file and lets go of the journal, so that a later run can continue it at once, even when closing the file throws.</summary>
     public void Dispose()
     {
-        _file.Dispose();
-        _claim.Dispose();
+        try
+        {
+            _file.Dispose();
+        }
+        finally
+        {
+            _claim.Dispose();
+        }
     }
 
     private bool FlushesToDisk => _durability is JournalDurability.FlushedToDisk;
