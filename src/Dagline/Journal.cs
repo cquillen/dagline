@@ -149,7 +149,7 @@ public abstract class Journal
 
     private static void ThrowIfUndefined(JournalDurability durability)
     {
-        if (durability is not (JournalDurability.FlushedToDisk or JournalDurability.HandedToOperatingSystem))
+        if (!Enum.IsDefined(durability))
         {
             throw new ArgumentOutOfRangeException(nameof(durability), durability, "The durability is not one of the choices.");
         }
