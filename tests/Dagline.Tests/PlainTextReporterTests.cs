@@ -7,7 +7,6 @@ namespace Dagline.Tests;
 
 public class PlainTextReporterTests
 {
-    private const int _repeats = 50;
     private static readonly DateTimeOffset _runStart = new(2026, 11, 11, 4, 12, 0, TimeSpan.Zero);
 
     [Test]
@@ -29,27 +28,27 @@ public class PlainTextReporterTests
         var publish = builder.Task("publish", _ => Task.CompletedTask).Requires(checks);
         builder.Task("notify", _ => Task.CompletedTask).Requires(publish);
         builder.Task("report", report.Body).After(checks);
-        var reporter = new WatchedReporter(new PlainTextReporter(writer, clock));
+        var run = ScriptedDriver.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)));
+        run.Pump();
 
-        var run = Runner.RunAsync(builder.Build(), Options(clock, reporter));
         var checkA = await a.Started;
         var checkB = await b.Started;
         clock.Advance(TimeSpan.FromSeconds(2));
         checkA.AddWarning("entity 9 has no region");
-        await reporter.Handled("warning checks/a: entity 9 has no region");
+        run.Pump();
         clock.Advance(TimeSpan.FromSeconds(1.1));
         checkB.SetStatusText("checking entities");
         checkB.SetCount(17, 40);
         b.Release();
-        await reporter.Handled("notify: pending -> blocked");
+        run.Pump();
         clock.Advance(TimeSpan.FromSeconds(1.9));
         checkA.SetMessage("checked 40 entities");
         a.Release();
-        await reporter.Handled("report: ready -> running");
+        run.Pump();
         clock.Advance(TimeSpan.FromMinutes(1));
         clock.Advance(TimeSpan.FromSeconds(15));
         report.Release();
-        var result = await run;
+        var result = await run.Finish();
 
         result.Outcome.ShouldBe(RunOutcome.Incomplete);
         result.ReporterErrors.ShouldBeEmpty();
@@ -87,223 +86,186 @@ public class PlainTextReporterTests
     [Test]
     public async Task A_stopped_run_of_the_stop_reference_graph_prints_the_stop_reference_output_line_for_line()
     {
-        for (var repeat = 0; repeat < _repeats; repeat++)
+        var clock = new FakeTimeProvider(_runStart);
+        var writer = new StringWriter();
+        var a = new PausedBody();
+        var slow = new PausedBody();
+        var jobStart = new PausedBody();
+        var builder = new GraphBuilder();
+        var aTask = builder.Task("a", a.Body);
+        var job = builder.Task("job", async context =>
         {
-            var fake = new FakeTimeProvider(_runStart);
-            var clock = new WatchedClock(fake);
-            var writer = new StringWriter();
-            var a = new PausedBody();
-            var slow = new PausedBody();
-            var jobStart = new PausedBody();
-            var builder = new GraphBuilder();
-            var aTask = builder.Task("a", a.Body);
-            var job = builder.Task("job", async context =>
-            {
-                await jobStart.Body(context);
-                await context.WaitUntilAsync(TimeSpan.FromMinutes(2), _ => Task.FromResult(false), "job 17 to finish");
-            }).Requires(aTask);
-            builder.Task("slow", slow.Body);
-            builder.Task("tidy", _ => Task.CompletedTask).Requires(job);
-            builder.Task("report", _ => Task.CompletedTask).After(job);
-            using var stop = new CancellationTokenSource();
-            var reporter = new WatchedReporter(new PlainTextReporter(writer, fake));
+            await jobStart.Body(context);
+            await context.WaitUntilAsync(TimeSpan.FromMinutes(2), _ => Task.FromResult(false), "job 17 to finish");
+        }).Requires(aTask);
+        builder.Task("slow", slow.Body);
+        builder.Task("tidy", _ => Task.CompletedTask).Requires(job);
+        builder.Task("report", _ => Task.CompletedTask).After(job);
+        using var stop = new CancellationTokenSource();
+        var run = ScriptedDriver.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)), stop.Token);
+        run.Pump();
 
-            var run = Runner.RunAsync(
-                builder.Build(),
-                new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter] },
-                cancellationToken: stop.Token);
-            await a.Started;
-            await slow.Started;
-            fake.Advance(TimeSpan.FromSeconds(1));
-            a.Release();
-            await jobStart.Started;
-            fake.Advance(TimeSpan.FromSeconds(1));
-            jobStart.Release();
-            await reporter.Handled("waiting job: job 17 to finish");
-            (await clock.NextTimerAsync()).ShouldBe(TimeSpan.FromMinutes(2));
-            fake.Advance(TimeSpan.FromMinutes(1));
-            fake.Advance(TimeSpan.FromSeconds(38));
-            await stop.CancelAsync();
-            await reporter.Handled("job: running -> cancelled");
-            (await clock.NextTimerAsync()).ShouldBe(TimeSpan.FromSeconds(30));
-            fake.Advance(TimeSpan.FromSeconds(30));
-            var result = await run;
-            slow.Release();
+        clock.Advance(TimeSpan.FromSeconds(1));
+        a.Release();
+        run.Pump();
+        clock.Advance(TimeSpan.FromSeconds(1));
+        jobStart.Release();
+        run.Pump();
+        clock.Advance(TimeSpan.FromMinutes(1));
+        clock.Advance(TimeSpan.FromSeconds(38));
+        stop.Cancel();
+        run.Pump();
+        clock.Advance(TimeSpan.FromSeconds(30));
+        var result = await run.Finish();
 
-            result.Outcome.ShouldBe(RunOutcome.Stopped);
-            result.ReporterErrors.ShouldBeEmpty();
-            Lines(writer).ShouldBe(
-            [
-                "2026-11-11T04:12:00Z run started: 5 tasks",
-                "2026-11-11T04:12:00Z started a",
-                "2026-11-11T04:12:00Z started slow",
-                "2026-11-11T04:12:01Z succeeded a in 1.0s",
-                "2026-11-11T04:12:01Z started job",
-                "2026-11-11T04:12:02Z waiting job: job 17 to finish",
-                "2026-11-11T04:13:02Z tasks: 2 pending, 2 running, 1 succeeded",
-                "2026-11-11T04:13:40Z stop requested: waiting up to 30.0s for 2 running tasks",
-                "2026-11-11T04:13:40Z waited job for 1m38s",
-                "2026-11-11T04:13:40Z cancelled job in 1m39s",
-                "2026-11-11T04:14:10Z grace period over: letting go of 1 task still running",
-                "2026-11-11T04:14:10Z cancelled slow in 2m10s: still running when the run stopped waiting",
-                "2026-11-11T04:14:10Z run ended: stopped in 2m10s",
-                "tasks: 1 pending, 1 ready, 1 succeeded, 2 cancelled",
-                "cancelled: 2",
-                "  job at 2026-11-11T04:13:40Z after 1m39s",
-                "  slow at 2026-11-11T04:14:10Z after 2m10s",
-                "    message: still running when the run stopped waiting",
-            ]);
-        }
+        result.Outcome.ShouldBe(RunOutcome.Stopped);
+        result.ReporterErrors.ShouldBeEmpty();
+        Lines(writer).ShouldBe(
+        [
+            "2026-11-11T04:12:00Z run started: 5 tasks",
+            "2026-11-11T04:12:00Z started a",
+            "2026-11-11T04:12:00Z started slow",
+            "2026-11-11T04:12:01Z succeeded a in 1.0s",
+            "2026-11-11T04:12:01Z started job",
+            "2026-11-11T04:12:02Z waiting job: job 17 to finish",
+            "2026-11-11T04:13:02Z tasks: 2 pending, 2 running, 1 succeeded",
+            "2026-11-11T04:13:40Z stop requested: waiting up to 30.0s for 2 running tasks",
+            "2026-11-11T04:13:40Z waited job for 1m38s",
+            "2026-11-11T04:13:40Z cancelled job in 1m39s",
+            "2026-11-11T04:14:10Z grace period over: letting go of 1 task still running",
+            "2026-11-11T04:14:10Z cancelled slow in 2m10s: still running when the run stopped waiting",
+            "2026-11-11T04:14:10Z run ended: stopped in 2m10s",
+            "tasks: 1 pending, 1 ready, 1 succeeded, 2 cancelled",
+            "cancelled: 2",
+            "  job at 2026-11-11T04:13:40Z after 1m39s",
+            "  slow at 2026-11-11T04:14:10Z after 2m10s",
+            "    message: still running when the run stopped waiting",
+        ]);
     }
 
     [Test]
     public async Task A_drain_prints_its_own_line_and_a_stop_after_it_with_an_unlimited_grace_period_prints_no_duration()
     {
-        for (var repeat = 0; repeat < _repeats; repeat++)
-        {
-            var clock = new FakeTimeProvider(_runStart);
-            var writer = new StringWriter();
-            var load = new PausedBody();
-            var store = new PausedBody();
-            var builder = new GraphBuilder();
-            builder.Task("load", load.Body);
-            builder.Task("store", store.Body);
-            builder.Task("queued", _ => Task.CompletedTask);
-            using var stop = new CancellationTokenSource();
-            var reporter = new WatchedReporter(new PlainTextReporter(writer, clock));
+        var clock = new FakeTimeProvider(_runStart);
+        var writer = new StringWriter();
+        var load = new PausedBody();
+        var store = new PausedBody();
+        var builder = new GraphBuilder();
+        builder.Task("load", load.Body);
+        builder.Task("store", store.Body);
+        builder.Task("queued", _ => Task.CompletedTask);
+        using var stop = new CancellationTokenSource();
+        var options = Options(clock, new PlainTextReporter(writer, clock)) with { MaxRunningTasks = 2, GracePeriod = Timeout.InfiniteTimeSpan };
+        var run = ScriptedDriver.Start(builder.Build(), options, stop.Token);
+        run.Pump();
 
-            var run = Runner.Start(
-                builder.Build(),
-                new RunOptions
-                {
-                    Journal = Journal.None,
-                    TimeProvider = clock,
-                    MaxRunningTasks = 2,
-                    Reporters = [reporter],
-                    GracePeriod = Timeout.InfiniteTimeSpan,
-                },
-                stop.Token);
-            await load.Started;
-            await store.Started;
-            clock.Advance(TimeSpan.FromSeconds(5));
-            run.Drain();
-            await reporter.Handled("drain requested");
-            clock.Advance(TimeSpan.FromSeconds(2));
-            await stop.CancelAsync();
-            await reporter.Handled("stop requested");
-            load.Release();
-            await reporter.Handled("load: running -> succeeded");
-            store.Release();
-            await run.Result;
+        clock.Advance(TimeSpan.FromSeconds(5));
+        run.Drain();
+        run.Pump();
+        clock.Advance(TimeSpan.FromSeconds(2));
+        stop.Cancel();
+        run.Pump();
+        load.Release();
+        run.Pump();
+        store.Release();
+        await run.Finish();
 
-            Lines(writer).ShouldBe(
-            [
-                "2026-11-11T04:12:00Z run started: 3 tasks",
-                "2026-11-11T04:12:00Z started load",
-                "2026-11-11T04:12:00Z started store",
-                "2026-11-11T04:12:05Z drain requested: letting 2 running tasks finish",
-                "2026-11-11T04:12:07Z stop requested: waiting for 2 running tasks",
-                "2026-11-11T04:12:07Z succeeded load in 7.0s",
-                "2026-11-11T04:12:07Z succeeded store in 7.0s",
-                "2026-11-11T04:12:07Z run ended: stopped in 7.0s",
-                "tasks: 1 ready, 2 succeeded",
-            ]);
-        }
+        Lines(writer).ShouldBe(
+        [
+            "2026-11-11T04:12:00Z run started: 3 tasks",
+            "2026-11-11T04:12:00Z started load",
+            "2026-11-11T04:12:00Z started store",
+            "2026-11-11T04:12:05Z drain requested: letting 2 running tasks finish",
+            "2026-11-11T04:12:07Z stop requested: waiting for 2 running tasks",
+            "2026-11-11T04:12:07Z succeeded load in 7.0s",
+            "2026-11-11T04:12:07Z succeeded store in 7.0s",
+            "2026-11-11T04:12:07Z run ended: stopped in 7.0s",
+            "tasks: 1 ready, 2 succeeded",
+        ]);
     }
 
     [Test]
     public async Task A_count_of_one_reads_one_running_task_and_one_task_still_running()
     {
-        for (var repeat = 0; repeat < _repeats; repeat++)
-        {
-            var clock = new FakeTimeProvider(_runStart);
-            var writer = new StringWriter();
-            var load = new PausedBody();
-            var builder = new GraphBuilder();
-            builder.Task("load", load.Body);
-            using var stop = new CancellationTokenSource();
-            var reporter = new WatchedReporter(new PlainTextReporter(writer, clock));
+        var clock = new FakeTimeProvider(_runStart);
+        var writer = new StringWriter();
+        var load = new PausedBody();
+        var builder = new GraphBuilder();
+        builder.Task("load", load.Body);
+        using var stop = new CancellationTokenSource();
+        var options = Options(clock, new PlainTextReporter(writer, clock)) with { GracePeriod = TimeSpan.Zero };
+        var run = ScriptedDriver.Start(builder.Build(), options, stop.Token);
+        run.Pump();
 
-            var run = Runner.RunAsync(
-                builder.Build(),
-                new RunOptions { Journal = Journal.None, TimeProvider = clock, Reporters = [reporter], GracePeriod = TimeSpan.Zero },
-                cancellationToken: stop.Token);
-            await load.Started;
-            await stop.CancelAsync();
-            await run;
-            load.Release();
+        stop.Cancel();
+        await run.Finish();
 
-            Lines(writer).Take(5).ShouldBe(
-            [
-                "2026-11-11T04:12:00Z run started: 1 task",
-                "2026-11-11T04:12:00Z started load",
-                "2026-11-11T04:12:00Z stop requested: waiting up to 0.0s for 1 running task",
-                "2026-11-11T04:12:00Z grace period over: letting go of 1 task still running",
-                "2026-11-11T04:12:00Z cancelled load in 0.0s: still running when the run stopped waiting",
-            ]);
-        }
+        Lines(writer).Take(5).ShouldBe(
+        [
+            "2026-11-11T04:12:00Z run started: 1 task",
+            "2026-11-11T04:12:00Z started load",
+            "2026-11-11T04:12:00Z stop requested: waiting up to 0.0s for 1 running task",
+            "2026-11-11T04:12:00Z grace period over: letting go of 1 task still running",
+            "2026-11-11T04:12:00Z cancelled load in 0.0s: still running when the run stopped waiting",
+        ]);
     }
 
     [Test]
     public async Task A_cancelled_task_prints_its_own_message_and_the_summary_lists_it_with_its_progress_between_failures_and_warnings()
     {
-        for (var repeat = 0; repeat < _repeats; repeat++)
+        var clock = new FakeTimeProvider(_runStart);
+        var writer = new StringWriter();
+        var verify = new PausedBody();
+        var load = new StoppedBody(context =>
         {
-            var clock = new FakeTimeProvider(_runStart);
-            var writer = new StringWriter();
-            var verify = new PausedBody();
-            var load = new StoppedBody(context =>
-            {
-                context.SetMessage("loaded 17 entities");
-                context.CancellationToken.ThrowIfCancellationRequested();
-            });
-            var builder = new GraphBuilder();
-            builder.Task("verify", async context =>
-            {
-                await verify.Body(context);
-                throw context.Fail("entity 3 has a bad date");
-            });
-            builder.Task("load", load.Body);
-            using var stop = new CancellationTokenSource();
-            var reporter = new WatchedReporter(new PlainTextReporter(writer, clock));
+            context.SetMessage("loaded 17 entities");
+            context.CancellationToken.ThrowIfCancellationRequested();
+        });
+        var builder = new GraphBuilder();
+        builder.Task("verify", async context =>
+        {
+            await verify.Body(context);
+            throw context.Fail("entity 3 has a bad date");
+        });
+        builder.Task("load", load.Body);
+        using var stop = new CancellationTokenSource();
+        var run = ScriptedDriver.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)), stop.Token);
+        run.Pump();
 
-            var run = Runner.RunAsync(builder.Build(), Options(clock, reporter), cancellationToken: stop.Token);
-            await verify.Started;
-            var loading = await load.Started;
-            loading.AddWarning("entity 9 has no region");
-            loading.SetStatusText("loading entities");
-            loading.SetCount(17, 40);
-            await reporter.Handled("warning load: entity 9 has no region");
-            clock.Advance(TimeSpan.FromSeconds(2));
-            verify.Release();
-            await reporter.Handled("verify: running -> failed");
-            clock.Advance(TimeSpan.FromSeconds(1));
-            await stop.CancelAsync();
-            await run;
+        var loading = await load.Started;
+        loading.AddWarning("entity 9 has no region");
+        loading.SetStatusText("loading entities");
+        loading.SetCount(17, 40);
+        run.Pump();
+        clock.Advance(TimeSpan.FromSeconds(2));
+        verify.Release();
+        run.Pump();
+        clock.Advance(TimeSpan.FromSeconds(1));
+        stop.Cancel();
+        await run.Finish();
 
-            Lines(writer).ShouldBe(
-            [
-                "2026-11-11T04:12:00Z run started: 2 tasks",
-                "2026-11-11T04:12:00Z started verify",
-                "2026-11-11T04:12:00Z started load",
-                "2026-11-11T04:12:00Z warning load: entity 9 has no region",
-                "2026-11-11T04:12:02Z failed verify in 2.0s: entity 3 has a bad date",
-                "2026-11-11T04:12:03Z stop requested: waiting up to 30.0s for 1 running task",
-                "2026-11-11T04:12:03Z cancelled load in 3.0s: loaded 17 entities",
-                "2026-11-11T04:12:03Z run ended: stopped in 3.0s",
-                "tasks: 1 failed, 1 cancelled",
-                "failed: 1",
-                "  verify (reported) at 2026-11-11T04:12:02Z after 2.0s",
-                "    message: entity 3 has a bad date",
-                "cancelled: 1",
-                "  load at 2026-11-11T04:12:03Z after 3.0s",
-                "    progress: loading entities, 17 of 40",
-                "    message: loaded 17 entities",
-                "warnings: 1",
-                "  load",
-                "    entity 9 has no region",
-            ]);
-        }
+        Lines(writer).ShouldBe(
+        [
+            "2026-11-11T04:12:00Z run started: 2 tasks",
+            "2026-11-11T04:12:00Z started verify",
+            "2026-11-11T04:12:00Z started load",
+            "2026-11-11T04:12:00Z warning load: entity 9 has no region",
+            "2026-11-11T04:12:02Z failed verify in 2.0s: entity 3 has a bad date",
+            "2026-11-11T04:12:03Z stop requested: waiting up to 30.0s for 1 running task",
+            "2026-11-11T04:12:03Z cancelled load in 3.0s: loaded 17 entities",
+            "2026-11-11T04:12:03Z run ended: stopped in 3.0s",
+            "tasks: 1 failed, 1 cancelled",
+            "failed: 1",
+            "  verify (reported) at 2026-11-11T04:12:02Z after 2.0s",
+            "    message: entity 3 has a bad date",
+            "cancelled: 1",
+            "  load at 2026-11-11T04:12:03Z after 3.0s",
+            "    progress: loading entities, 17 of 40",
+            "    message: loaded 17 entities",
+            "warnings: 1",
+            "  load",
+            "    entity 9 has no region",
+        ]);
     }
 
     [Test]
@@ -688,17 +650,16 @@ public class PlainTextReporterTests
         var builder = new GraphBuilder();
         var prepareTask = builder.Task("prepare", prepare.Body);
         builder.Task("publish", _ => Task.CompletedTask).Requires(prepareTask);
-        var reporter = new WatchedReporter(new PlainTextReporter(writer, clock));
+        var run = ScriptedDriver.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)));
+        run.Pump();
 
-        var run = Runner.RunAsync(builder.Build(), Options(clock, reporter));
-        await reporter.Handled("prepare: ready -> running");
         clock.Advance(TimeSpan.FromSeconds(59));
         var afterLessThanAMinute = Lines(writer);
         clock.Advance(TimeSpan.FromSeconds(1));
         var afterAMinute = Lines(writer);
         clock.Advance(TimeSpan.FromSeconds(60));
         prepare.Release();
-        await run;
+        await run.Finish();
         clock.Advance(TimeSpan.FromMinutes(5));
 
         afterLessThanAMinute.ShouldBe(
@@ -731,20 +692,19 @@ public class PlainTextReporterTests
         var prepare = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("prepare", prepare.Body);
-        var reporter = new WatchedReporter(new PlainTextReporter(writer, clock));
+        var run = ScriptedDriver.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)));
+        run.Pump();
 
-        var run = Runner.RunAsync(builder.Build(), Options(clock, reporter));
         var context = await prepare.Started;
-        await reporter.Handled("prepare: ready -> running");
         clock.Advance(TimeSpan.FromSeconds(40));
         context.AddWarning("entity 9 has no region");
-        await reporter.Handled("warning prepare: entity 9 has no region");
+        run.Pump();
         clock.Advance(TimeSpan.FromSeconds(40));
         var aMinuteAfterTheStart = Lines(writer);
         clock.Advance(TimeSpan.FromSeconds(20));
         var aMinuteAfterTheWarning = Lines(writer);
         prepare.Release();
-        await run;
+        await run.Finish();
 
         aMinuteAfterTheStart.ShouldBe(
         [
@@ -768,15 +728,14 @@ public class PlainTextReporterTests
         var prepare = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("prepare", prepare.Body);
-        var reporter = new WatchedReporter(new PlainTextReporter(writer, reporterClock));
+        var run = ScriptedDriver.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, reporterClock)));
+        run.Pump();
 
-        var run = Runner.RunAsync(builder.Build(), Options(clock, reporter));
-        await reporter.Handled("prepare: ready -> running");
         clock.Advance(TimeSpan.FromMinutes(5));
         var afterFiveMinutesOfTheRun = Lines(writer);
         reporterClock.Advance(TimeSpan.FromMinutes(1));
         prepare.Release();
-        await run;
+        await run.Finish();
 
         afterFiveMinutesOfTheRun.ShouldBe(
         [
@@ -850,14 +809,13 @@ public class PlainTextReporterTests
         builder.Task("load", load.Body);
         var verify = builder.Task("verify", context => throw context.Fail("entity 3 has a bad date"));
         builder.Task("publish", _ => Task.CompletedTask).Requires(verify);
-        var reporter = new WatchedReporter(new PlainTextReporter(writer, clock));
+        var run = ScriptedDriver.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)));
+        run.Pump();
 
-        var run = Runner.RunAsync(builder.Build(), Options(clock, reporter));
-        await reporter.Handled("publish: pending -> blocked");
         clock.Advance(TimeSpan.FromMinutes(1));
         var afterAMinute = Lines(writer);
         load.Release();
-        await run;
+        await run.Finish();
 
         afterAMinute.ShouldBe(
         [
@@ -878,13 +836,13 @@ public class PlainTextReporterTests
         var load = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
-        var reporter = new WatchedReporter(new PlainTextReporter(writer, clock));
+        var reporter = new PlainTextReporter(writer, clock);
+        var run = ScriptedDriver.Start(builder.Build(), Options(clock, reporter));
+        run.Pump();
 
-        var run = Runner.RunAsync(builder.Build(), Options(clock, reporter));
-        await reporter.Handled("load: ready -> running");
         clock.Advance(TimeSpan.FromMinutes(5));
         load.Release();
-        var result = await run;
+        var result = await run.Finish();
 
         writer.Attempts.ShouldBe(
         [
@@ -905,14 +863,14 @@ public class PlainTextReporterTests
         var load = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
-        var reporter = new WatchedReporter(new PlainTextReporter(writer, clock));
+        var reporter = new PlainTextReporter(writer, clock);
+        var run = ScriptedDriver.Start(builder.Build(), Options(clock, reporter));
+        run.Pump();
 
-        var run = Runner.RunAsync(builder.Build(), Options(clock, reporter));
-        await reporter.Handled("load: ready -> running");
         clock.Advance(TimeSpan.FromMinutes(1));
         clock.Advance(TimeSpan.FromMinutes(5));
         load.Release();
-        var result = await run;
+        var result = await run.Finish();
 
         writer.Attempts.ShouldBe(
         [
@@ -930,26 +888,27 @@ public class PlainTextReporterTests
     [Test]
     public async Task All_the_lines_about_one_event_are_written_with_one_call_and_no_two_writes_are_ever_in_progress_at_once()
     {
-        for (var repeat = 0; repeat < _repeats; repeat++)
+        // A test of thread safety: it asserts only what every interleaving gives, and repeats the contention to make likelier
+        // the interleaving a missing lock would show. It samples no order of the run.
+        const int repeats = 50;
+        for (var repeat = 0; repeat < repeats; repeat++)
         {
-            var clock = new FakeTimeProvider(_runStart);
+            var reporterClock = new FakeTimeProvider(_runStart);
             var writer = new OverlapCountingWriter();
             var builder = new GraphBuilder();
             Node last = builder.Task("shard-0", context => throw context.Fail("no entities", "entity 3: missing owner"));
             for (var shard = 1; shard <= 20; shard++)
             {
-                last = builder.Task($"shard-{shard}", WaitAMinute).After(last);
+                last = builder.Task($"shard-{shard}", MoveTheReportersClockAMinute).After(last);
             }
 
-            // Every step of the clock ends a task and, a minute after the last line, is also due a line of counts:
-            // the reporter is called for the events on one thread while its own timer fires on this one.
-            // The clock steps on until the run returns, so an unlimited reporter wait keeps a reporter that has
-            // fallen behind from being dropped once the run's end is queued.
-            var options = Options(clock, new PlainTextReporter(writer, clock)) with { ReporterWait = Timeout.InfiniteTimeSpan };
-            var run = Runner.RunAsync(builder.Build(), options);
-            await clock.AdvanceUntilAsync(run, TimeSpan.FromMinutes(1));
-            await run;
+            // Each task moves the reporter's clock a minute, a minute after its last line, so the reporter's timer prints a line
+            // of counts on the task's thread while the run calls the reporter for the events on another.
+            var result = await Runner.RunAsync(
+                builder.Build(),
+                new RunOptions { Journal = Journal.None, Reporters = [new PlainTextReporter(writer, reporterClock)] });
 
+            result.ReporterErrors.ShouldBeEmpty();
             writer.MostWritesAtOnce.ShouldBe(1);
             writer.Writes
                 .Where(text => text.Contains(" failed shard-0 in ", StringComparison.Ordinal))
@@ -957,9 +916,13 @@ public class PlainTextReporterTests
                 .ShouldEndWith($": no entities{writer.NewLine}    entity 3: missing owner{writer.NewLine}");
             writer.Writes.Count(text => text.Contains(" started shard-", StringComparison.Ordinal)).ShouldBe(21);
             writer.Writes[^1].ShouldContain($"{writer.NewLine}tasks: 20 succeeded, 1 failed{writer.NewLine}failed: 1{writer.NewLine}");
-        }
 
-        static Task WaitAMinute(TaskContext context) => Task.Delay(TimeSpan.FromMinutes(1), context.TimeProvider);
+            Task MoveTheReportersClockAMinute(TaskContext context)
+            {
+                reporterClock.Advance(TimeSpan.FromMinutes(1));
+                return Task.CompletedTask;
+            }
+        }
     }
 
     private static RunOptions Options(FakeTimeProvider clock, params IReporter[] reporters)
