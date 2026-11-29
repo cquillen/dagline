@@ -117,7 +117,9 @@ internal sealed record RunEndedEntry(DateTimeOffset Time, RunOutcome Outcome) : 
     /// Whether <see cref="Outcome"/> is one a run records at its end: complete, incomplete or stopped. An unrecorded run never
     /// writes its end, since its journal could no longer be written, so a line that says one ended unrecorded, or gives a number
     /// that is no run outcome, was not written by Dagline.
+    /// It is computed from <see cref="Outcome"/> and never written: the line holds only what the run recorded.
     /// </summary>
+    [JsonIgnore]
     public bool IsOneARunRecords => Outcome is RunOutcome.Complete or RunOutcome.Incomplete or RunOutcome.Stopped;
 }
 
