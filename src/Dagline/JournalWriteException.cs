@@ -21,19 +21,15 @@ namespace Dagline;
 /// <see cref="Exception.InnerException"/> is the file system's own exception: an <see cref="IOException"/>, or an
 /// <see cref="UnauthorizedAccessException"/> when the process may no longer write the file.
 /// </para>
+/// <para>
+/// The exception carries no snapshot. To learn the run's state at the failure, a task reads its <see cref="TaskContext"/>, and
+/// the app reads <see cref="Run.Current"/> or the snapshot handed to its reporters.
+/// </para>
 /// </remarks>
 public sealed class JournalWriteException : DaglineException
 {
-    internal JournalWriteException(Exception innerException, Snapshot snapshot)
+    internal JournalWriteException(Exception innerException)
         : base($"The run's journal can no longer be written: {innerException.Message}", innerException)
     {
-        Snapshot = snapshot;
     }
-
-    /// <summary>
-    /// The run as it was when the save was refused: the run's current snapshot as of the events published before the refusal. For
-    /// a save whose own write failed, that is before the stop the failure leads to, so the snapshot has no stop from it; a save
-    /// refused after an earlier write failed comes after that stop, and its snapshot has it.
-    /// </summary>
-    public Snapshot Snapshot { get; }
 }

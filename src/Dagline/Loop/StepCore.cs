@@ -801,9 +801,7 @@ internal sealed class StepCore
         _effects.Add(Effect.SaveRefused(task, save, NotWritten(failure)));
     }
 
-    // Read as the core decides: the answer is the first effect of its input, ahead of the stop a failed write applies, so the current
-    // snapshot is as of the events published before the answer.
-    private JournalWriteException NotWritten(Exception failure) => new(failure, _source.Current);
+    private static JournalWriteException NotWritten(Exception failure) => new(failure);
 
     /// <summary>
     /// The app asks the run to drain: unless a drain or a stop has been applied, nothing starts from now on, no task is told, and

@@ -429,7 +429,7 @@ public sealed class TaskContext
     /// <exception cref="InvalidOperationException">The task has settled, or the run has let go of it. Nothing is saved.</exception>
     /// <exception cref="JournalWriteException">
     /// The journal could not be written, so the checkpoint may not be on disk. Dagline stops the run, as for any failed journal write, and
-    /// the exception carries the snapshot as of the failed save.
+    /// the exception's <see cref="Exception.InnerException"/> is the file system's failure.
     /// </exception>
     public Task SaveCheckpointAsync(string text, CancellationToken cancellationToken = default)
     {
