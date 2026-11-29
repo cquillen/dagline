@@ -93,6 +93,30 @@ public class DrawingTests
     }
 
     [Test]
+    public async Task A_console_resized_larger_gets_a_frame_at_the_new_size()
+    {
+        var work = new PausedBody();
+        var builder = new GraphBuilder();
+        builder.Task("work", work.Body);
+
+        await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24);
+        await work.Started;
+        display.NextFrame();
+        display.Resize(40, 10);
+        display.NextFrame();
+        display.Resize(120, 30);
+        var larger = display.NextFrame();
+        var screen = display.Screen;
+        work.Release();
+        display.Finish();
+
+        larger.Count.ShouldBe(7);
+        larger.ShouldAllBe(line => line.Length <= 120);
+        larger[1].ShouldBe(new string('━', 120));
+        screen.Overflowed.ShouldBeFalse();
+    }
+
+    [Test]
     [Arguments(100, 32)]
     [Arguments(60, 15)]
     [Arguments(20, 3)]

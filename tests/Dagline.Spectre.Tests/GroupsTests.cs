@@ -237,6 +237,8 @@ public class GroupsTests
 
         result.ReporterErrors.ShouldBeEmpty();
         display.Screen.Frames.ShouldBeGreaterThanOrEqualTo(1);
+        display.LastFrame.Count.ShouldBe(3);
+        display.LastFrame.ShouldNotContain(line => line.StartsWith("── ", StringComparison.Ordinal));
         display.Summary.ShouldContain(line => line.StartsWith("Run complete", StringComparison.Ordinal));
     }
 }

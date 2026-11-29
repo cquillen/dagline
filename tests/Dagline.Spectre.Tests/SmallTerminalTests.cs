@@ -28,7 +28,31 @@ public class SmallTerminalTests
     }
 
     [Test]
-    [Arguments(30, "Dagline  no jo… 0%  elapsed 0s")]
+    [Arguments(59, 24)]
+    [Arguments(80, 14)]
+    public async Task Below_60_columns_or_15_rows_a_stop_draws_no_banner(int width, int height)
+    {
+        var work = new PausedBody();
+        using var stop = new CancellationTokenSource();
+        var builder = new GraphBuilder();
+        builder.Task("work", work.Body);
+
+        await using var display = await DisplayRun.StartAsync(builder.Build(), width, height, stop: stop.Token);
+        await work.Started;
+        await stop.CancelAsync();
+        display.Handled("stop requested");
+        var frame = display.NextFrame();
+        work.Release();
+        display.Finish();
+
+        frame.Count.ShouldBe(3);
+        frame[0].ShouldStartWith("Dagline");
+        frame[1].ShouldBe(new string('━', width));
+        frame.ShouldNotContain(line => line.Contains("STOPPING", StringComparison.Ordinal));
+    }
+
+    [Test]
+    [Arguments(30,"Dagline  no jo… 0%  elapsed 0s")]
     [Arguments(20, "Dagl… 0%  elapsed 0s")]
     [Arguments(16, "… 0%  elapsed 0s")]
     public async Task In_a_narrow_terminal_the_header_cuts_its_title_and_keeps_the_percentage_and_the_time(int width, string first)

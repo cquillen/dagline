@@ -214,6 +214,45 @@ public class ProblemsTests
     }
 
     [Test]
+    public async Task When_cancelled_tasks_and_warnings_do_not_fit_the_pane_says_how_many_of_each_it_left_out()
+    {
+        var first = new PausedBody();
+        var second = new PausedBody();
+        var keep = new PausedBody();
+        using var stop = new CancellationTokenSource();
+        var builder = new GraphBuilder();
+        builder.Task("first", first.Body);
+        builder.Task("second", second.Body);
+        builder.Task("keep", keep.Body);
+        var options = new RunOptions { Journal = Journal.None, GracePeriod = Timeout.InfiniteTimeSpan };
+
+        await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 18, options, stop: stop.Token);
+        await first.Started;
+        await second.Started;
+        var context = await keep.Started;
+        context.AddWarning("one");
+        context.AddWarning("two");
+        display.Handled("warning keep: two");
+        await stop.CancelAsync();
+        display.Handled("stop requested");
+        first.Throw(new OperationCanceledException());
+        display.Handled("first: running -> cancelled");
+        display.Clock.Advance(TimeSpan.FromSeconds(1));
+        second.Throw(new OperationCanceledException());
+        display.Handled("second: running -> cancelled");
+        var frame = display.NextFrame();
+        keep.Release();
+        display.Finish();
+
+        Problems(frame).ShouldBe(
+        [
+            Rule("Problems (2 cancelled, 2 warnings)", 60),
+            Pinned("■ second", "04:12:01", 60),
+            "  and 1 more cancelled task, 2 more warnings",
+        ]);
+    }
+
+    [Test]
     public async Task The_pane_takes_no_lines_when_there_is_nothing_to_show()
     {
         var a = new PausedBody();

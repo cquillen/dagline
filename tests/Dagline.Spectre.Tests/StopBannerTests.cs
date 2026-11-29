@@ -123,6 +123,26 @@ public class StopBannerTests
         frame[3].ShouldBe(" DRAINING  letting 1 running task fi… · Ctrl+C again to stop");
     }
 
+    [Test]
+    public async Task A_stop_Dagline_asked_for_after_a_journal_write_failed_says_the_journal_could_not_be_written()
+    {
+        using var temporary = new TemporaryDirectory();
+        var b = new PausedBody();
+        var builder = new GraphBuilder();
+        builder.Task("a", _ => Task.CompletedTask);
+        builder.Task("b", b.Body);
+        var journal = JournalWriteFailure.SettleOf("a").In(QuickJournal.New(temporary.Path));
+
+        await using var display = await DisplayRun.StartAsync(builder.Build(), 100, 24, new RunOptions { Journal = journal });
+        await b.Started;
+        display.Handled("stop requested");
+        var frame = display.NextFrame();
+        b.Release();
+        display.Finish();
+
+        frame[3].ShouldBe(" STOPPING  the journal could not be written · waiting for 1 running task to end · 29s left");
+    }
+
     /// <summary><paramref name="left"/> at the start of a line <paramref name="width"/> cells wide and <paramref name="right"/> at its end.</summary>
     private static string Pinned(string left, string right, int width) => left + new string(' ', width - left.Length - right.Length) + right;
 }
