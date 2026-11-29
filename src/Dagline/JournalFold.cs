@@ -30,7 +30,7 @@ internal sealed class JournalFold
     {
         Id = header.Id;
         Created = header.Created;
-        // A journal written before descriptions were kept as one line may hold line breaks in its own.
+        // A description in a journal may hold line breaks: the format never forbade them.
         Description = LineBreaks.OneLineOrNone(header.Description);
     }
 

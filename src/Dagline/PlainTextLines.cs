@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using static System.FormattableString;
 
@@ -51,7 +52,8 @@ internal static class PlainTextLines
                 $"group {settled.Path} {NameText.Of(settled.Status)}: {CountsText.PerStatus(settled.Counts)}"),
         ],
         RunEnded ended => [At(runEvent.At, Ended(ended, ended.At - snapshot.Started)), .. Summary(ended, snapshot)],
-        _ => [],
+        TaskStatusChanged { To: NodeStatus.Ready or NodeStatus.Blocked } => [],
+        _ => throw new UnreachableException(),
     };
 
     /// <summary>The one line for a streak of consecutive blocked events with one cause.</summary>

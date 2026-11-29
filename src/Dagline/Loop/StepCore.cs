@@ -68,8 +68,7 @@ internal sealed class StepCore
     private readonly int _maxRunningTasks;
     private readonly TimeSpan _gracePeriod;
     private readonly Dictionary<string, int> _limits;
-    private readonly string _user = Environment.UserName;
-    private readonly string _machine = Environment.MachineName;
+    private readonly RunSettings _settings;
     private readonly Continuation _continuation;
 
     // The tasks running now, whose samples' counts beyond the kept are taken as each change is closed.
@@ -105,7 +104,9 @@ internal sealed class StepCore
     private RunMilestones _milestones = new(Started: default, Drain: null, Stop: null, Ended: null, Outcome: null);
 
     /// <param name="graph">The graph the run runs.</param>
-    /// <param name="settings">The settings of the run: the sizes of its slots and its grace period.</param>
+    /// <param name="settings">
+    /// The settings of the run: the sizes of its slots, its grace period, and the user and machine its start records.
+    /// </param>
     /// <param name="journal">
     /// The journal the run is on, as it was folded when opened, or <see langword="null"/> for a run with no journal. What the run
     /// takes from it is decided here, once, before the run starts: a task it holds as an earlier success begins succeeded and is
@@ -117,6 +118,7 @@ internal sealed class StepCore
     public StepCore(Graph graph, RunSettings settings, JournalFold? journal, ISnapshotSource source, TaskSamples? samples = null)
     {
         _graph = graph;
+        _settings = settings;
         _source = source;
         _onAJournal = journal is not null;
         _continuation = new Continuation(graph, journal);
@@ -313,8 +315,8 @@ internal sealed class StepCore
         [
             new RunStartedEntry(
                 _now,
-                _user,
-                _machine,
+                _settings.User,
+                _settings.Machine,
                 _maxRunningTasks,
                 _limits,
                 _continuation.PathsNotInGraph,
