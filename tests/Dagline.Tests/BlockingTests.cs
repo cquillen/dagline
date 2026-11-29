@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
@@ -5,30 +6,26 @@ namespace Dagline.Tests;
 public class BlockingTests
 {
     [Test]
-    public async Task A_task_that_requires_a_failed_task_is_blocked_at_once_while_another_of_its_upstreams_is_still_running()
+    public void A_task_that_requires_a_failed_task_is_blocked_at_once_while_another_of_its_upstreams_is_still_running()
     {
         var prepare = new PausedBody();
-        var loadSettled = new PausedBody();
         var builder = new GraphBuilder();
         var load = builder.Task("load", _ => throw new InvalidOperationException("no entities to load"));
         var prepareTask = builder.Task("prepare", prepare.Body);
         var publish = builder.Task("publish", _ => Task.CompletedTask).Requires(load).Requires(prepareTask);
-        builder.Task("load-settled", loadSettled.Body).After(load);
         var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        var source = await reporter.Source;
-        await loadSettled.Started;
-        var prepareStillRunning = source.Current;
-        loadSettled.Release();
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        run.Pump();
+        var prepareStillRunning = run.Run.Current;
         prepare.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.Zero);
 
         prepareStillRunning[prepareTask.Path].Status.ShouldBe(NodeStatus.Running);
         prepareStillRunning[publish.Path].Status.ShouldBe(NodeStatus.Blocked);
         prepareStillRunning[publish.Path].BlockedBy.ShouldBe(load.Path);
         result.Outcome.ShouldBe(RunOutcome.Incomplete);
-        reporter.Lines.Take(9).ShouldBe(
+        reporter.Lines.Take(7).ShouldBe(
         [
             "run started",
             "load: pending -> ready",
@@ -37,8 +34,6 @@ public class BlockingTests
             "prepare: ready -> running",
             "load: running -> failed",
             "publish: pending -> blocked",
-            "load-settled: pending -> ready",
-            "load-settled: ready -> running",
         ]);
         reporter.Lines.Count(line => line.StartsWith("publish:", StringComparison.Ordinal)).ShouldBe(1);
         result.Snapshot[prepareTask.Path].Status.ShouldBe(NodeStatus.Succeeded);
@@ -75,25 +70,21 @@ public class BlockingTests
     }
 
     [Test]
-    public async Task A_task_that_requires_a_group_is_blocked_as_soon_as_one_task_beneath_the_group_fails()
+    public void A_task_that_requires_a_group_is_blocked_as_soon_as_one_task_beneath_the_group_fails()
     {
         var verify = new PausedBody();
-        var loadSettled = new PausedBody();
         var builder = new GraphBuilder();
         var shard = builder.Group("shard-1");
         var load = shard.Group("tenant-a").Task("load", _ => throw new InvalidOperationException("no entities to load"));
         var verifyTask = shard.Task("verify", verify.Body);
         var publish = builder.Task("publish", _ => Task.CompletedTask).Requires(shard);
-        builder.Task("load-settled", loadSettled.Body).After(load);
         var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        var source = await reporter.Source;
-        await loadSettled.Started;
-        var groupNotSettled = source.Current;
-        loadSettled.Release();
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        run.Pump();
+        var groupNotSettled = run.Run.Current;
         verify.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.Zero);
 
         groupNotSettled[shard.Path].Status.ShouldBe(NodeStatus.Running);
         groupNotSettled[verifyTask.Path].Status.ShouldBe(NodeStatus.Running);
@@ -134,10 +125,9 @@ public class BlockingTests
     }
 
     [Test]
-    public async Task A_blocked_task_keeps_its_first_cause_when_another_task_it_requires_fails_later()
+    public void A_blocked_task_keeps_its_first_cause_when_another_task_it_requires_fails_later()
     {
         var verify = new PausedBody();
-        var loadSettled = new PausedBody();
         var builder = new GraphBuilder();
         var load = builder.Task("load", _ => throw new InvalidOperationException("no entities to load"));
         var verifyTask = builder.Task("verify", async context =>
@@ -148,14 +138,13 @@ public class BlockingTests
         var publish = builder.Task("publish", _ => Task.CompletedTask).Requires(load).Requires(verifyTask);
         var notify = builder.Task("notify", _ => Task.CompletedTask).Requires(publish);
         var archive = builder.Task("archive", _ => Task.CompletedTask).Requires(verifyTask);
-        builder.Task("load-settled", loadSettled.Body).After(load);
         var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        await loadSettled.Started;
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        run.Pump();
+        run.Run.Current[load.Path].Status.ShouldBe(NodeStatus.Failed);
         verify.Release();
-        loadSettled.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Snapshot[publish.Path].BlockedBy.ShouldBe(load.Path);
         result.Snapshot[notify.Path].BlockedBy.ShouldBe(load.Path);
@@ -167,25 +156,21 @@ public class BlockingTests
     }
 
     [Test]
-    public async Task Tasks_that_do_not_require_the_failed_task_keep_running_and_succeed_and_the_run_is_incomplete()
+    public void Tasks_that_do_not_require_the_failed_task_keep_running_and_succeed_and_the_run_is_incomplete()
     {
         var verify = new PausedBody();
-        var loadSettled = new PausedBody();
         var builder = new GraphBuilder();
         var load = builder.Task("load", _ => throw new InvalidOperationException("no entities to load"));
         var verifyTask = builder.Task("verify", verify.Body);
         var archive = builder.Task("archive", _ => Task.CompletedTask).Requires(verifyTask);
         var publish = builder.Task("publish", _ => Task.CompletedTask).Requires(load);
-        var loadSettledTask = builder.Task("load-settled", loadSettled.Body).After(load);
         var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        var source = await reporter.Source;
-        await loadSettled.Started;
-        var afterTheFailure = source.Current;
-        loadSettled.Release();
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        run.Pump();
+        var afterTheFailure = run.Run.Current;
         verify.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.Zero);
 
         afterTheFailure[load.Path].Status.ShouldBe(NodeStatus.Failed);
         afterTheFailure[verifyTask.Path].Status.ShouldBe(NodeStatus.Running);
@@ -196,14 +181,13 @@ public class BlockingTests
         (ended.At, ended.Outcome, ended.JournalError).ShouldBe((result.Snapshot.Ended!.Value, RunOutcome.Incomplete, null));
         result.Snapshot[verifyTask.Path].Status.ShouldBe(NodeStatus.Succeeded);
         result.Snapshot[archive.Path].Status.ShouldBe(NodeStatus.Succeeded);
-        result.Snapshot[loadSettledTask.Path].Status.ShouldBe(NodeStatus.Succeeded);
         result.Snapshot[publish.Path].Status.ShouldBe(NodeStatus.Blocked);
         result.Snapshot.Counts.ByStatus().ShouldBe(new Dictionary<NodeStatus, int>
         {
             [NodeStatus.Pending] = 0,
             [NodeStatus.Ready] = 0,
             [NodeStatus.Running] = 0,
-            [NodeStatus.Succeeded] = 3,
+            [NodeStatus.Succeeded] = 2,
             [NodeStatus.Failed] = 1,
             [NodeStatus.Blocked] = 1,
             [NodeStatus.Cancelled] = 0,
