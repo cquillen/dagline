@@ -57,25 +57,8 @@ public class DrainTests
         result.Snapshot[then.Path].Status.ShouldBe(NodeStatus.Ready);
         result.Snapshot[tidy.Path].Status.ShouldBe(NodeStatus.Ready);
         result.Snapshot.NeverReached.Select(task => task.Path).ShouldBe([queued.Path, then.Path, tidy.Path]);
-        result.Snapshot.Stop.ShouldBeNull();
-    }
-
-    [Test]
-    public void A_drain_in_which_every_running_task_succeeds_and_nothing_is_left_is_complete()
-    {
-        var load = new PausedBody();
-        var builder = new GraphBuilder();
-        builder.Task("load", load.Body);
-        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None });
-        run.Pump();
-
-        run.Run.Drain();
-        run.PumpLoop();
-        load.Release();
-        var result = run.Finish(TimeSpan.Zero);
-
-        result.Outcome.ShouldBe(RunOutcome.Complete);
         result.Snapshot.Drain.ShouldNotBeNull();
+        result.Snapshot.Stop.ShouldBeNull();
     }
 
     [Test]

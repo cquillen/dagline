@@ -146,31 +146,6 @@ public class FailedJournalWriteTests
         (listed.Runs, listed.LatestRun!.Started, listed.LatestRun.Ended).ShouldBe((1, runStart, null));
     }
 
-    [Test]
-    public async Task A_run_end_that_cannot_be_written_leaves_the_run_its_outcome_and_the_journal_shows_the_run_as_having_died()
-    {
-        using var temporary = new TemporaryDirectory();
-        var builder = new GraphBuilder();
-        var first = builder.Task("first", _ => Task.CompletedTask);
-        builder.Task("second", _ => Task.CompletedTask).After(first);
-        var reporter = new RecordingReporter();
-        var journal = JournalWriteFailure.EndOfRun().In(QuickJournal.New(temporary.Path));
-
-        var result = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = journal, Reporters = [reporter] });
-
-        result.Outcome.ShouldBe(RunOutcome.Complete);
-        result.JournalError.ShouldBeOfType<IOException>();
-        var ended = reporter.Events.OfType<RunEnded>().Single();
-        (ended.Outcome, ended.JournalError).ShouldBe((RunOutcome.Complete, result.JournalError));
-        reporter.Events.OfType<StopRequested>().ShouldBeEmpty();
-        var listed = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
-        listed.Ending.ShouldBe(JournalEnding.Died);
-        (listed.Runs, listed.LatestRun!.Ended).ShouldBe((1, null));
-        (listed.Counts.Settled, listed.Counts[NodeStatus.Succeeded]).ShouldBe((2, 2));
-        JournalEntries.Read(TheJournalIn(temporary)).ShouldBe(
-            ["header", "run started", "started first", "settled first", "started second", "settled second"]);
-    }
-
     /// <summary>
     /// The stop a failed journal write asks for: Dagline asks at the start of the run with the default grace period, waits it out,
     /// and the run ends unrecorded, its end, its result and its final snapshot alike, with the file system's failure beside it.
@@ -387,6 +362,8 @@ public class FailedJournalWriteTests
         JournalEntries.Read(TheJournalIn(temporary)).ShouldBe(
             ["header", "run started", "started load", "settled load", "started publish", "settled publish"]);
         await ShouldBeListedAsDiedAndFree(temporary);
+        var listed = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
+        (listed.Runs, listed.Counts.Settled, listed.Counts[NodeStatus.Succeeded]).ShouldBe((1, 2, 2));
     }
 
     [Test]

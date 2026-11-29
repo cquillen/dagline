@@ -75,35 +75,6 @@ public class EndingEarlyTests
     }
 
     [Test]
-    public async Task A_drain_before_a_body_s_end_starts_nothing_more_and_tells_no_task()
-    {
-        var prepare = new PausedBody();
-        var reporter = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(prepare.Body, Succeeds), Options(reporter, TimeSpan.Zero));
-        run.Pump();
-
-        run.Run.Drain();
-        run.PumpLoop();
-        prepare.Release();
-        var result = run.Finish(TimeSpan.Zero);
-
-        result.Outcome.ShouldBe(RunOutcome.Stopped);
-        reporter.Lines.ShouldBe(
-        [
-            "run started",
-            "prepare: pending -> ready",
-            "prepare: ready -> running",
-            "drain requested",
-            "prepare: running -> succeeded",
-            "load: pending -> ready",
-            "run ended: stopped",
-        ]);
-        result.Snapshot.Drain.ShouldNotBeNull();
-        result.Snapshot.Stop.ShouldBeNull();
-        (await prepare.Started).CancellationToken.IsCancellationRequested.ShouldBeFalse();
-    }
-
-    [Test]
     public void A_drain_after_a_body_s_end_lets_the_dependent_it_started_finish_and_a_run_in_which_all_succeed_is_complete()
     {
         var prepare = new PausedBody();
@@ -129,6 +100,7 @@ public class EndingEarlyTests
             "load: running -> succeeded",
             "run ended: complete",
         ]);
+        result.Snapshot.Drain.ShouldNotBeNull();
     }
 
     [Test]

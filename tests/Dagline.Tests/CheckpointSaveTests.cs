@@ -197,7 +197,7 @@ public class CheckpointSaveTests
     [Test]
     public async Task A_fault_in_the_loop_answers_the_save_it_has_taken_with_the_fault_and_refuses_the_saves_still_queued()
     {
-        var clock = new BreakingClock { FailAtRead = 2 };
+        var clock = new BreakingClock();
         var export = new PausedBody();
         var run = ScriptedRun.Start(OneTask(export), new RunOptions { Journal = Journal.None, TimeProvider = clock });
         run.Pump();
@@ -205,7 +205,8 @@ public class CheckpointSaveTests
 
         var taken = context.SaveCheckpointAsync("job-17");
         var queued = context.SaveCheckpointAsync("job-18");
-        run.Pump();
+        clock.Broken = true;
+        run.PumpLoop();
 
         (await Should.ThrowAsync<InvalidOperationException>(run.Run.Result)).Message.ShouldBe(BreakingClock.Failure);
         (await Should.ThrowAsync<InvalidOperationException>(taken)).Message.ShouldBe(BreakingClock.Failure);
@@ -266,16 +267,13 @@ public class CheckpointSaveTests
         public string? ReadBack { get; private set; }
     }
 
-    /// <summary>A clock whose read at <see cref="FailAtRead"/> throws, as a fault in Dagline itself would.</summary>
+    /// <summary>A clock whose reads throw once the test sets it <see cref="Broken"/>, as a fault in Dagline itself would.</summary>
     private sealed class BreakingClock : TimeProvider
     {
         public const string Failure = "The clock broke.";
 
-        private int _reads;
+        public bool Broken { get; set; }
 
-        public int? FailAtRead { get; init; }
-
-        public override DateTimeOffset GetUtcNow()
-            => ++_reads == FailAtRead ? throw new InvalidOperationException(Failure) : _runStart.AddSeconds(_reads);
+        public override DateTimeOffset GetUtcNow() => Broken ? throw new InvalidOperationException(Failure) : _runStart;
     }
 }
