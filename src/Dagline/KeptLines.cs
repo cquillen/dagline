@@ -18,7 +18,10 @@ internal readonly record struct KeptLines(IReadOnlyList<string> Lines, int Omitt
     public int Count => Lines.Count + Omitted;
 
     /// <summary>Whether as many lines are kept as ever will be, so that any more are only counted.</summary>
-    public bool IsFull => Lines.Count >= Kept;
+    public bool IsFull => !HasRoom(Lines.Count);
+
+    /// <summary>Whether one more line is kept, when <paramref name="keptSoFar"/> already are.</summary>
+    public static bool HasRoom(int keptSoFar) => keptSoFar < Kept;
 
     /// <summary>How many of <paramref name="adding"/> lines are kept, when <paramref name="keptSoFar"/> already are.</summary>
     public static int HowManyFit(int keptSoFar, int adding) => Math.Min(adding, Kept - keptSoFar);

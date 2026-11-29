@@ -135,9 +135,6 @@ internal sealed class StepCore
         _isPending = task => InstanceOf(task).Status is NodeStatus.Pending;
         _instances = new TaskInstance?[graph.Nodes.Length];
         Samples = samples ?? new TaskSamples(graph);
-        Checkpoints = new TaskCheckpoints(
-            graph,
-            task => _continuation.EarlierSuccessOf(task) is null ? journal?.CheckpointAt(task.Path) ?? "" : "");
         var atTheStart = new NodeSnapshot?[graph.Nodes.Length];
         foreach (var task in graph.Tasks)
         {
@@ -147,6 +144,10 @@ internal sealed class StepCore
             _instances[task.Position] = instance;
             atTheStart[task.Position] = instance.ToNodeSnapshot();
         }
+
+        Checkpoints = new TaskCheckpoints(
+            graph,
+            task => atTheStart[task.Position]!.IsEarlierSuccess ? "" : journal?.CheckpointAt(task.Path) ?? "");
 
         _rollUp = new RollUp(graph, atTheStart);
         _snapshots = new SnapshotTaker(
@@ -759,19 +760,19 @@ internal sealed class StepCore
         var instance = InstanceOf(task);
         if (instance.CheckpointChangeRefusal() is { } refusal)
         {
-            _effects.Add(Effect.SaveRefused(task, save, refusal));
+            _effects.Add(Effect.SaveRefused(save, refusal));
             return;
         }
 
         if (_writeFailure is { } failed)
         {
-            _effects.Add(Effect.SaveRefused(task, save, NotWritten(failed)));
+            _effects.Add(Effect.SaveRefused(save, NotWritten(failed)));
             return;
         }
 
         if (!Checkpoints.IsChangedBy(task, save.Text))
         {
-            _effects.Add(Effect.SaveMade(task, save));
+            _effects.Add(Effect.SaveMade(save));
             return;
         }
 
@@ -789,7 +790,7 @@ internal sealed class StepCore
         var (task, save) = _saving!.Value;
         _saving = null;
         Checkpoints.Saved(task, save.Text);
-        _effects.Add(Effect.SaveMade(task, save));
+        _effects.Add(Effect.SaveMade(save));
     }
 
     /// <summary>
@@ -798,9 +799,9 @@ internal sealed class StepCore
     /// </summary>
     private void SaveNotRecorded(Exception failure)
     {
-        var (task, save) = _saving!.Value;
+        var save = _saving!.Value.Save;
         _saving = null;
-        _effects.Add(Effect.SaveRefused(task, save, NotWritten(failure)));
+        _effects.Add(Effect.SaveRefused(save, NotWritten(failure)));
     }
 
     private static JournalWriteException NotWritten(Exception failure) => new(failure);
