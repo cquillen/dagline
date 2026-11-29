@@ -100,8 +100,8 @@ using var console = ConsoleStop.Hook(run);
 <xref:Dagline.ConsoleStop.Hook*>, in the core package, hooks the console's cancel key and SIGTERM, the signal a service manager or a container runtime sends to ask a process to end, to the run:
 
 - The first Ctrl+C **drains** the run: it starts nothing more and lets the running tasks finish, however long they take.
-- A second Ctrl+C, or a SIGTERM at any time, **stops** it: the running tasks see their cancellation token signalled, and the run waits for them to end for at most 30 seconds.
-- After that, a Ctrl+C or SIGTERM is not swallowed, and ends the process: the way out of an app that hangs.
+- A Ctrl+C once the run is draining, or a SIGTERM at any time, **stops** it: the running tasks see their cancellation token signalled, and the run waits for them to end for at most 30 seconds.
+- Once it is stopping, a Ctrl+C or SIGTERM is not swallowed, and ends the process: the way out of an app that hangs.
 
 The drain and the stop are swallowed, so the process lives on and your app still gets the run's result. `using` unhooks both when the app ends. Dagline hooks nothing unless your app calls `Hook`, and before the run exists a Ctrl+C ends the process as it would anyway.
 

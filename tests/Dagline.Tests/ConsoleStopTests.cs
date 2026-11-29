@@ -80,29 +80,33 @@ public class ConsoleStopTests
     }
 
     [Test]
-    public void A_drain_the_app_asks_for_does_not_make_the_next_ctrl_c_a_stop()
+    public void A_ctrl_c_after_a_drain_the_app_asked_for_stops_the_run()
     {
         var (run, _) = StartedWithATaskRunning();
         using var console = ConsolePresses.Unhooked(run.Run);
-
         run.Run.Drain();
+        run.Pump();
+
         console.PressCtrlC().ShouldBeTrue();
         run.Pump();
 
         run.Run.Current.Drain.ShouldNotBeNull();
-        run.Run.Current.Stop.ShouldBeNull();
+        run.Run.Current.Stop!.By.ShouldBe(StopRequester.App);
     }
 
     [Test]
-    public void A_stop_the_app_asks_for_leaves_the_next_ctrl_c_swallowed()
+    public void Once_the_app_has_stopped_the_run_a_ctrl_c_or_a_sigterm_asks_nothing_and_is_not_swallowed()
     {
         var (run, _) = StartedWithATaskRunning();
         using var console = ConsolePresses.Unhooked(run.Run);
-
         run.Run.Stop();
         run.Pump();
 
-        console.PressCtrlC().ShouldBeTrue();
+        console.PressCtrlC().ShouldBeFalse();
+        console.SendSigterm().ShouldBeFalse();
+        run.Pump();
+
+        run.Run.Current.Drain.ShouldBeNull();
     }
 
     [Test]
