@@ -58,7 +58,8 @@ internal static class Header
             slots = slots.Add($" {glyphs.Separator} {DisplayText.Number(full)} of {DisplayText.Number(snapshot.Limits.Count)} limits full", Palette.Dim);
         }
 
-        var held = snapshot.Counts[NodeStatus.Ready];
+        var startsNothingNew = snapshot.Drain is not null || snapshot.Stop is not null;
+        var held = startsNothingNew ? 0 : snapshot.Counts[NodeStatus.Ready];
         if (held > 0)
         {
             slots = slots.Add($" {glyphs.Separator} {DisplayText.Number(held)} ready, held");
