@@ -124,7 +124,8 @@ var result = await run.Result;
 ## Map the run outcome to an exit code
 
 ```csharp
-// The process exits with 0 when every task succeeded, 1 when one did not, and 2 when the run was drained or stopped.
+// The process exits with 0 when every task succeeded, 1 when one did not, 2 when the run was drained or stopped, and 3 when a
+// journal write failed, so the journal is missing some of the run.
 return result.Outcome.ToExitCode();
 ```
 

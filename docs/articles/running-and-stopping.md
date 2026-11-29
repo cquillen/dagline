@@ -404,6 +404,6 @@ A run on a journal then holds, opens and reads it, also before anything has happ
 
 The first three carry the journal's `Id` and `Directory`; for a directory that cannot be created, `JournalAccessException.Id` is null. Each message names the file or directory and says what could not be done with it. See [Journals](journals.md#when-a-journal-cannot-be-used) for what each means for the operator.
 
-`RunConfigurationException` and the journal exceptions derive from <xref:Dagline.DaglineException>, the base of every exception that Dagline itself throws.
+`RunConfigurationException` and the journal exceptions derive from <xref:Dagline.DaglineException>, the base of every exception for a failure Dagline detects. A mistake in a call throws the standard .NET exception for it instead, such as `ArgumentException` or `InvalidOperationException`, and `ReportedFailureException` is a task's own signal, which the run catches.
 
 A graph that cannot run never reaches `RunAsync`. `Build` refuses it with a <xref:Dagline.GraphException>, which has the same base: see [Build errors](defining-a-graph.md#build-errors).
