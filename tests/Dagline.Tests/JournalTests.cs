@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -146,5 +147,25 @@ public class JournalTests
         fromTheCopy.Snapshot.Counts.EarlierSuccesses.ShouldBe(1);
         reporter.Events.OfType<TaskStatusChanged>().Where(changed => changed.To == NodeStatus.Succeeded)
             .Select(changed => changed.Node.Path).ShouldBe([publish.Path]);
+    }
+
+    [Test]
+    public async Task The_end_line_a_run_writes_holds_only_the_fields_its_entry_declares()
+    {
+        // A field that is written but never read survives every round trip, so only the raw line a run wrote can show it.
+        using var temporary = new TemporaryDirectory();
+        var builder = new GraphBuilder();
+        builder.Task("load", _ => Task.CompletedTask);
+
+        var result = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
+
+        var lines = await File.ReadAllLinesAsync(Path.Combine(temporary.Path, $"{result.Snapshot.Journal!.Id}.journal"));
+        using var end = JsonDocument.Parse(lines[^1]);
+        var fields = end.RootElement.EnumerateObject().Select(field => field.Name).ToList();
+        var declared = typeof(RunEndedEntry).GetConstructors().Single().GetParameters()
+            .Select(parameter => JsonNamingPolicy.CamelCase.ConvertName(parameter.Name!));
+        fields.ShouldNotContain("isOneARunRecords");
+        fields.ShouldBe(["entry", .. declared], ignoreOrder: true);
+        end.RootElement.GetProperty("entry").GetString().ShouldBe("runEnded");
     }
 }
