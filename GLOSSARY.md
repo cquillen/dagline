@@ -149,7 +149,7 @@ One thing the run's loop applies in one step: a task's kept report, a body's end
 _Avoid_: Message, command, request
 
 **Effect**:
-One thing a step asks the run's loop to carry out, in order: record journal entries, publish an event, start a body, signal the tasks, start the grace period, answer a checkpoint save, close the journal, end the run.
+One thing a step asks the run's loop to carry out, in order: record journal entries, publish an event, start a body, signal the tasks, start the grace period, answer a checkpoint save, close the journal, mark the current snapshot out of date, end the run.
 _Avoid_: Action, side effect, command
 
 **Drain**:
@@ -257,15 +257,15 @@ The durable record of a first run and every run that continues it. A run starts 
 _Avoid_: State file, run record, session, log
 
 **Continue**:
-To start a run on an existing journal, so that its earlier successes are kept and its checkpoints are handed back.
+To start a run on an existing journal, so that its earlier successes are carried over and its checkpoints are handed back.
 _Avoid_: Resume, restart, rerun
 
 **Earlier success**:
-A task's success recorded by an earlier run of the same journal and kept by the run that continues it.
+A task's success recorded by an earlier run of the same journal and carried over by the run that continues it.
 _Avoid_: Skipped, cached
 
 **Set aside**:
-Said of an earlier success that a continuing run will not keep, because something the task is *after* is not itself an earlier success in that run. The task runs again. A *requires* dependency never sets a success aside.
+Said of an earlier success that a continuing run does not carry over, because something the task is *after* is not itself an earlier success in that run. The task runs again. A *requires* dependency never sets a success aside.
 _Avoid_: Discarded, invalidated, reset
 
 **Finished**:

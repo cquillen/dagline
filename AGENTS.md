@@ -39,6 +39,37 @@ Dagline: an in-process .NET 10 library for running DAGs of tasks in CLI apps, wi
 - Keep the GitHub Pages docs site current: each new feature gets user-facing docs in `docs/articles/` (new page or section, added to `toc.yml`), and replace TODO stubs as the features they describe land.
 - Never commit to `main`. Use a branch and PR. Versions come from git tags (MinVer); never set `<Version>`.
 
+## Architecture conventions
+
+Module map of `src/Dagline`. It has one public namespace. Its files are flat, apart from the engine's `Loop/` folder, so a module is the set of types named here, not a folder:
+
+- **Graph**: building and validating a graph once, into an indexed and immutable form (`GraphBuilder`, `TaskNode`, `GroupNode`, `NodePath`, `Graph`, `GraphValidation`, `DependencyCycles`).
+- **Rules**: answers over the closed sets and the graph (`NodeStatusRules`, `NodeStatusExtensions`, `DependencyKindRules`, `RunOutcomeExtensions`, `GracePeriodRules`, `ClockWaitRules`, `Continuation`, `Slots`, `HeldTasks`, `Loop/UnmetDependencies`).
+- **Engine**: one run. The step core turns each input into ordered effects, and the loop carries them out through the host (`Loop/StepCore`, `Loop/RunLoop`, `Loop/Inbox`, `Loop/Input`, `Loop/Effect`, `Loop/HostedDelivery` for the reporters' queues, `Run`, `Runner`, `RunSettings`).
+- **Task side**: what a body gets. Kept reports become inputs, and progress and the counts beyond the kept go on the task's sample (`TaskContext`, `Loop/LoopTaskRun`, `Loop/TaskSample`, `Loop/CheckpointSave`).
+- **Task record**: the core's home for each task's status and outcome, `TaskInstance` with its `Outcome` and the `BodyEnding` it settles from, and, beside it, the home of every task's checkpoint, `Loop/TaskCheckpoints`, which the step core owns as `StepCore.Checkpoints`.
+- **Journal**: the file, the codec with its names pinned in code (ADR 0017), the lock, the one fold and the listing (`JournalFile`, `JournalEntry`, `JournalJson`, `JournalLock`, `JournalFold`, `Journals`).
+- **Read model**: the snapshot types, the events, the reporter contract and the one snapshot builder (`Snapshot`, `NodeSnapshot`, `RunEvent`, `IReporter`, `ISnapshotSource`, `SnapshotTaker`, `RollUp`, `KeptLines`). The loop's `Loop/CurrentSnapshot` publishes the snapshots and lays the latest progress over a read.
+- **Plain text**: the plain-text reporter and its wording (`PlainTextReporter`, `PlainTextLines`, `CountsText`, `DurationText`).
+- **Console stop**: Ctrl+C and SIGTERM to a drain or a stop (`ConsoleStop`).
+
+Where new code goes:
+
+- **A new kind of task report**: one `InputKind`, one method on `TaskContext`, and one field on `Outcome`. `TaskInstance` holds the field among its plain outcome fields, and only `TaskInstance.CurrentOutcome` and `TaskInstance.Take` copy them. Beyond the instance the `Outcome` goes whole: the snapshot holds it, and `TaskSettledEntry.Of` and `TaskSettledEntry.ToOutcome` are the one mapping to and from the journal. Kept lines go through `KeptLines`.
+- **A new run option**: a member of `RunOptions`, with its default defined once, on the option, if it has one. A reference-typed option's `init` setter refuses a null; any other check is made once, in `RunSettings.From`, which gathers every problem into one `RunConfigurationException`, and the run reads the checked value from `RunSettings`.
+- **A new rule over a closed set** (a status, a dependency kind, a run outcome): one member on the type that owns the set's rules, such as `NodeStatusRules`, `DependencyKindRules` or `RunOutcomeExtensions`. Never a second switch.
+- **Anything a reporter must not infer**: a snapshot member, or a member of the event, decided by a rule the core owns, such as `StopState.Reason` or `RunEnded.JournalListsTheRunAsDied`. Wording stays in each reporter.
+- **A journal field or entry kind**: an explicit JSON name, and a version 1 fixture in `tests/Dagline.Tests/CompatibilityJournals` covering it, in the same change (ADR 0017).
+- **The read model** (the snapshot types, the events, `SnapshotTaker` and `RollUp`) never references `TaskInstance`, `Slots`, the loop's types or the task's sample. `SnapshotTaker` is handed a narrow view of them.
+
+Tests:
+
+- **Order-dependent behaviour** (a drain, a stop, the grace period, a limit, the max running tasks, a reporter that falls behind, a read mid-run): one `ScriptedRun`, run once.
+- **Everything else**: a whole run through the public API.
+- **Journals**: `QuickJournal` unless durability is the subject. A durability test is `[NotInParallel(DiskHeavy.Key)]`.
+- **Shared helpers**: observe a run with `RecordingReporter` (`RecordingReporter.HeldAt` holds one call open), and hold a body with `PausedBody` or `StoppedBody`. No private reporter or body duplicates one of them; a private one does what they do not, such as failing, blocking, or reading the flush count at each call.
+- **A helper used by one project lives in that project**, as `TestGraphs` and `DiskHeavy` live in `tests/Dagline.Tests` and `HeldBefore` and `WaitingBody` in `tests/Dagline.Spectre.Tests`. `tests/Dagline.TestSupport` holds the helpers that more than one test project uses.
+
 ## Agent skills
 
 ### Issue tracker

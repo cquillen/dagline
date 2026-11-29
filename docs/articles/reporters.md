@@ -26,7 +26,7 @@ An **event** is a record of one thing that happened in the run, with the time it
 | <xref:Dagline.GroupSettled> | When the last task beneath a group settles, after that task's event and deepest group first. Never for a group with no tasks beneath it, and never for one made only of earlier successes, which is settled from the start. | The path of the group, its status, and its <xref:Dagline.TaskCounts>: the tasks beneath it per status, with the earlier successes among the succeeded counted apart. Not the warnings beneath it: read the group's `WarningCount` from the snapshot handed with the event. |
 | <xref:Dagline.DrainRequested> | When the run applies a drain, at most once per run, and never once a stop has been applied. From then on nothing starts, and the running tasks finish as they would. | Nothing beyond its time: a drain only comes from the app. |
 | <xref:Dagline.StopRequested> | When the run applies a stop, at most once per run, after `DrainRequested` when a drain came first. From then on nothing starts. | Who asked, `By`: the app or Dagline. Why is on the snapshot handed with it, in <xref:Dagline.StopState.Reason> of `Snapshot.Stop`: `AppAsked`, or `JournalWriteFailed` for the stop Dagline applies after a journal write failed. The grace period: how long the run will wait for its running tasks. `Timeout.InfiniteTimeSpan` means it waits until they have ended. |
-| <xref:Dagline.GraceEnded> | When the grace period runs out after a stop with tasks still running, at most once per run. Never when the last running task ended in time. | Nothing beyond its time: only the grace period running out ends the wait. The tasks left behind follow, each cancelled. |
+| <xref:Dagline.GraceEnded> | When the grace period runs out after a stop with tasks still running, at most once per run. Never when the last running task ended in time. | Nothing beyond its time: only the grace period running out ends the wait. The tasks the run lets go of follow, each cancelled. |
 | <xref:Dagline.RunEnded> | Last, once per run. | The run outcome, always, and the journal's error beside it in `JournalError` when a write failed: a run whose journal could no longer be written ends unrecorded. <xref:Dagline.RunEnded.JournalListsTheRunAsDied> is true when only the run's end could not be written. |
 
 An event carries everything needed to print a line about it, so a reporter that prints a line per event looks nothing up.
@@ -37,7 +37,7 @@ Nothing an event carries is ever null, except the text of a wait the task gave n
 
 A change and everything that follows from it at once are one step. The events of a step all have the same time and come in a fixed order, causes before effects:
 
-1. The change itself: the run starting, a task settling, a drain or a stop being applied, or the grace period running out with the tasks it leaves behind.
+1. The change itself: the run starting, a task settling, a drain or a stop being applied, or the grace period running out with the tasks the run lets go of.
 2. Every task that this blocks, pending to blocked.
 3. Every task whose dependencies are now all met, pending to ready.
 4. Every group that is now settled, deepest first.
@@ -47,7 +47,7 @@ Each list is in declaration order. The steps of a run never overlap, so the even
 
 Once a drain or a stop has been applied, the last group is always empty: nothing starts.
 
-A warning is a step of its own, and so is a drain or a stop being applied, and so is a task beginning or ending a wait. A drain or a stop applied before any task has started gives `RunStarted`, the tasks that become ready, `DrainRequested` or `StopRequested` (both, the drain first, when both were made), then `RunEnded`. When the grace period runs out with tasks still running, `GraceEnded` comes first, then each task it leaves behind, cancelled, in declaration order. A task that settles while it is still waiting ends its wait in the step in which it settles: the `WaitingChanged` that ends it comes immediately before that task's `TaskStatusChanged`, so a settled task is never waiting.
+A warning is a step of its own, and so is a drain or a stop being applied, and so is a task beginning or ending a wait. A drain or a stop applied before any task has started gives `RunStarted`, the tasks that become ready, `DrainRequested` or `StopRequested` (both, the drain first, when both were made), then `RunEnded`. When the grace period runs out with tasks still running, `GraceEnded` comes first, then each task the run lets go of, cancelled, in declaration order. A task that settles while it is still waiting ends its wait in the step in which it settles: the `WaitingChanged` that ends it comes immediately before that task's `TaskStatusChanged`, so a settled task is never waiting.
 
 ### Waiting is a marker
 
@@ -106,7 +106,7 @@ var line = $"{counts.Settled}/{counts.Total} settled, {counts.Working} working, 
 A snapshot also answers the questions a summary asks, each in declaration order, so every reporter's summary agrees:
 
 - <xref:Dagline.Snapshot.Failed> lists the failed tasks. Each has its <xref:Dagline.NodeSnapshot.Failure> kind, its message and its detail lines.
-- <xref:Dagline.Snapshot.Cancelled> lists the cancelled tasks: those that were running when the run was stopped and ended because of it, or were left behind when the grace period ran out. Each keeps its message, detail lines, warnings and the progress it had reported.
+- <xref:Dagline.Snapshot.Cancelled> lists the cancelled tasks: those that were running when the run was stopped and ended because of it, or that the run let go of when the grace period ran out. Each keeps its message, detail lines, warnings and the progress it had reported.
 - <xref:Dagline.Snapshot.NeverReached> lists the tasks a drained or stopped run never started, which stay pending or ready. It is empty until the run has ended.
 - <xref:Dagline.Snapshot.WarningCount> counts every warning added, and <xref:Dagline.Snapshot.WithWarnings> lists the tasks that have any. Each task keeps its first 100 warnings in <xref:Dagline.NodeSnapshot.Warnings> and counts the rest in <xref:Dagline.NodeSnapshot.WarningsOmitted>.
 - <xref:Dagline.Snapshot.Blocked> has one <xref:Dagline.BlockedTasks> for each failed task that blocked anything: the tasks it blocked and the *roots*, the highest nodes whose every task it blocked. Name the roots and count the tasks, and a failure that blocked a thousand tasks beneath one group is one short line. <xref:Dagline.Snapshot.TryGetBlocked*> finds the entry for one failed task by its path, and gives `false` for a task that blocked nothing.

@@ -26,8 +26,14 @@ The run waits for reporters once, at its end, so that the last lines are always 
 ## Consequences
 
 - An event always means something happened in this run. Earlier successes are in the snapshot from the start and no event is published for them, so a continuing run with nothing left to do publishes two events: the run started and the run ended.
-- An event carries everything needed to print a line about it. The snapshot may be ahead of the events a reporter has received so far, so a reporter should not read the snapshot to explain an event.
+- An event, with the snapshot handed with it, carries everything needed to print a line about it; the live snapshot may be ahead, and is not for explaining an event.
 - Progress is never an event, and neither is the status of a group before it settles, which can move backwards. A reporter that shows either reads the snapshot on its own timer. The number of events in a run is therefore in proportion to its tasks and their kept warnings, and that is all a reporter that falls behind can cost in memory.
 - A reporter's error is on the result the run returns and not on the event that says the run ended, because a reporter can still fail while handling that event.
 - After a journal write has failed, events still describe what happens in the process, although none of it is recorded: a task that settles during the grace period that follows is reported to reporters and is not on disk. The event that says the run ended then carries the run outcome unrecorded, with the error.
 - A reporter that needs to act on a run, as a retry key or a pause would, cannot be built as a reporter.
+
+## Amendment
+
+2026-11-29: The third rule has a consequence for why a run was stopped. The reason Dagline stopped a run is on the snapshot, as `StopState.Reason`: the app asked, or a journal write failed. Reporters never infer it from who asked for the stop, which says only who it was. The same holds for the other facts both built-in summaries need and that follow a rule of the core's: how many tasks a run that continues the journal has left (`Snapshot.LeftForALaterRun`), how many warnings the earlier successes carry (`Snapshot.EarlierSuccessesWarningCount`), and whether only the run's end could not be written, so the journal lists the run as died, which is on the event that says the run ended (`RunEnded.JournalListsTheRunAsDied`), since the snapshot does not carry the journal's error. Each reporter still words them its own way.
+
+2026-11-29: The consequence that an event carries everything needed to print a line about it now reads: "an event, with the snapshot handed with it, carries everything needed to print a line about it; the live snapshot may be ahead, and is not for explaining an event". The event alone does not carry everything: a reporter that prints a stop's line reads the reason, and the count of running tasks, from the snapshot handed with the event. That snapshot is as of the event. The current snapshot, read from the source, may already be past it.
