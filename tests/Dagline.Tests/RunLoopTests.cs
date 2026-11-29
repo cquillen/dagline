@@ -174,9 +174,9 @@ public class RunLoopTests
         var scripted = new RecordingReporter();
         var graph = Chain();
 
-        await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(onThePoolDirectory.Path), Reporters = [onThePool], TimeProvider = clock });
+        await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(onThePoolDirectory.Path), Reporters = [onThePool], TimeProvider = clock });
         var result = ScriptedRun
-            .Start(graph, new RunOptions { Journal = Journal.New(scriptedDirectory.Path), Reporters = [scripted], TimeProvider = clock })
+            .Start(graph, new RunOptions { Journal = QuickJournal.New(scriptedDirectory.Path), Reporters = [scripted], TimeProvider = clock })
             .Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
@@ -199,7 +199,7 @@ public class RunLoopTests
         var check = before.Task("check", _ => checkFails ? throw new InvalidOperationException("bad data") : Task.CompletedTask);
         before.Task("load", _ => Task.CompletedTask).After(check);
         before.Task("gone", _ => Task.CompletedTask);
-        var id = (await Runner.RunAsync(before.Build(), new RunOptions { Journal = Journal.New(first.Path), TimeProvider = clock }))
+        var id = (await Runner.RunAsync(before.Build(), new RunOptions { Journal = QuickJournal.New(first.Path), TimeProvider = clock }))
             .Snapshot.Journal!.Id;
         onThePoolDirectory.CopyIn(TheJournalIn(first));
         scriptedDirectory.CopyIn(TheJournalIn(first));
@@ -216,9 +216,9 @@ public class RunLoopTests
         var scripted = new RecordingReporter();
         await Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.Continue(onThePoolDirectory.Path, id), Reporters = [onThePool], TimeProvider = clock });
+            new RunOptions { Journal = QuickJournal.Continue(onThePoolDirectory.Path, id), Reporters = [onThePool], TimeProvider = clock });
         var result = ScriptedRun
-            .Start(graph, new RunOptions { Journal = Journal.Continue(scriptedDirectory.Path, id), Reporters = [scripted], TimeProvider = clock })
+            .Start(graph, new RunOptions { Journal = QuickJournal.Continue(scriptedDirectory.Path, id), Reporters = [scripted], TimeProvider = clock })
             .Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
@@ -253,9 +253,9 @@ public class RunLoopTests
 
         await Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.Continue(onThePoolDirectory.Path, id), Reporters = [onThePool], TimeProvider = clock });
+            new RunOptions { Journal = QuickJournal.Continue(onThePoolDirectory.Path, id), Reporters = [onThePool], TimeProvider = clock });
         var result = ScriptedRun
-            .Start(graph, new RunOptions { Journal = Journal.Continue(scriptedDirectory.Path, id), Reporters = [scripted], TimeProvider = clock })
+            .Start(graph, new RunOptions { Journal = QuickJournal.Continue(scriptedDirectory.Path, id), Reporters = [scripted], TimeProvider = clock })
             .Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
@@ -271,7 +271,7 @@ public class RunLoopTests
     {
         using var directory = new TemporaryDirectory();
         var continuer = new ContinuingReporter(directory.Path);
-        var driver = ScriptedRun.Start(Chain(), new RunOptions { Journal = Journal.New(directory.Path), Reporters = [continuer] });
+        var driver = ScriptedRun.Start(Chain(), new RunOptions { Journal = QuickJournal.New(directory.Path), Reporters = [continuer] });
 
         var result = driver.Finish(TimeSpan.Zero);
 
@@ -306,7 +306,7 @@ public class RunLoopTests
     {
         using var temporary = new TemporaryDirectory();
         var clock = new CountingClock { FailAtRead = 3 };
-        var run = ScriptedRun.Start(Chain(), new RunOptions { Journal = Journal.New(temporary.Path), TimeProvider = clock });
+        var run = ScriptedRun.Start(Chain(), new RunOptions { Journal = QuickJournal.New(temporary.Path), TimeProvider = clock });
 
         run.Pump();
 
@@ -415,7 +415,7 @@ public class RunLoopTests
             if (runEvent is RunEnded)
             {
                 var continued = ScriptedRun
-                    .Start(Chain(), new RunOptions { Journal = Journal.Continue(directory, snapshot.Journal!.Id) }, cancellationToken)
+                    .Start(Chain(), new RunOptions { Journal = QuickJournal.Continue(directory, snapshot.Journal!.Id) }, cancellationToken)
                     .Finish(TimeSpan.Zero);
                 ContinuedRun = continued.Snapshot.Journal!.Run;
             }

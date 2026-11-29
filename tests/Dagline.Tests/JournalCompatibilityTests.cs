@@ -70,7 +70,7 @@ public class JournalCompatibilityTests
         }).Requires(load);
         var report = builder.Task("report", _ => Task.CompletedTask).Requires(export);
 
-        var run = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.Continue(temporary.Path, _id) });
+        var run = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = QuickJournal.Continue(temporary.Path, _id) });
 
         run.Outcome.ShouldBe(RunOutcome.Complete);
         (run.Snapshot.Journal!.Id, run.Snapshot.Journal.Description, run.Snapshot.Journal.Run).ShouldBe((_id, "all shards", 2));

@@ -12,7 +12,9 @@ public static class QuickJournal
 {
     /// <summary>A new journal in <paramref name="directory"/>, as <see cref="Journal.New"/> makes it, handed to the operating system only.</summary>
     /// <param name="directory">The directory the journal goes in.</param>
-    public static Journal New(string directory) => Journal.New(directory, durability: JournalDurability.HandedToOperatingSystem);
+    /// <param name="description">The journal's description, passed to <see cref="Journal.New"/> as it is.</param>
+    public static Journal New(string directory, string? description = null)
+        => Journal.New(directory, description, JournalDurability.HandedToOperatingSystem);
 
     /// <summary>The journal <paramref name="id"/> in <paramref name="directory"/>, to continue, handed to the operating system only.</summary>
     /// <param name="directory">The directory the journal is in.</param>

@@ -5,6 +5,7 @@ namespace Dagline.Tests;
 public class JournalDurabilityTests
 {
     [Test]
+    [NotInParallel(DiskHeavy.Key)]
     public async Task By_default_a_journal_is_flushed_to_the_disk_and_handed_to_the_operating_system_it_is_never_flushed()
     {
         using var flushed = new TemporaryDirectory();
@@ -55,6 +56,7 @@ public class JournalDurabilityTests
     }
 
     [Test]
+    [NotInParallel(DiskHeavy.Key)]
     public async Task A_run_that_continues_a_journal_chooses_its_durability_afresh()
     {
         using var temporary = new TemporaryDirectory();

@@ -12,8 +12,8 @@ public class JournalDeletingTests
         var builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
         var graph = builder.Build();
-        var kept = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
-        var deleted = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var kept = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
+        var deleted = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
 
         await Journals.DeleteAsync(temporary.Path, deleted.Snapshot.Journal!.Id);
 
@@ -30,7 +30,7 @@ public class JournalDeletingTests
         var load = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
-        var holding = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
+        var holding = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         holding.Pump();
         var id = holding.Run.Current.Journal!.Id;
 
