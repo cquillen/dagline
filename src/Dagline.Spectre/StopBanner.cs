@@ -37,7 +37,7 @@ internal static class StopBanner
             .Add(" ")
             .Add($"letting {DisplayText.Count(running, "running task", "running tasks")} finish", Palette.Cancelled);
 
-        // ConsoleStop turns the second Ctrl+C into a stop.
+        // ConsoleStop turns a Ctrl+C on a draining run into a stop, whoever asked for the drain.
         var action = StyledLine.Of($" {glyphs.Separator} ", Palette.Dim).Add("Ctrl+C again to stop", Palette.Dim);
         return line.Fit(Math.Max(0, width - action.Width), glyphs.Ellipsis).Add(action);
     }

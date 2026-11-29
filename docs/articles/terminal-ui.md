@@ -135,12 +135,12 @@ Below 60 columns or 15 rows, the frame is the header alone, cut to fit, so a nar
 
 <xref:Dagline.ConsoleStop.Hook*>, in the core `Dagline` package, hooks the console's cancel key and SIGTERM to the run you give it. Hook it once the run has started and dispose the hook when the run has ended, as `using var` does:
 
-- **The first Ctrl+C** drains the run: it starts nothing more and lets its running tasks finish, however long they take.
-- **The second Ctrl+C**, or **a SIGTERM** at any time, stops the run: its running tasks are told to end, and it waits for them for at most its [grace period](running-and-stopping.md#the-grace-period).
+- **A Ctrl+C on a run with no drain applied** drains it: it starts nothing more and lets its running tasks finish, however long they take.
+- **A Ctrl+C on a run with a drain applied**, whoever asked for the drain, or **a SIGTERM** at any time, stops the run: its running tasks are told to end, and it waits for them for at most its [grace period](running-and-stopping.md#the-grace-period).
 - Both are swallowed, so your process lives on and the run returns its result.
-- **After the stop** nothing more is asked and nothing is swallowed, so the operating system ends the process. That is the way out of an app that hangs, even after a stop.
+- **Once a stop is applied**, whoever asked for it, nothing more is asked and nothing is swallowed, so the operating system ends the process. That is the way out of an app that hangs, even after a stop.
 
-Disposing unhooks both, and a Ctrl+C or SIGTERM after that is your app's own business again. The hook listens to nothing but the console's cancel key event and SIGTERM, and Dagline hooks nothing at all unless your app calls `Hook`. Of the cancel key event it handles Ctrl+C alone: Ctrl+Break is not counted and not swallowed, so it ends the process as it would with no hook. Ctrl+C presses are counted by the hook itself, so a `Drain` your app asks of the run does not make the next Ctrl+C a stop. The display does not depend on the hook: any drain or stop of the run shows the banner.
+Disposing unhooks both, and a Ctrl+C or SIGTERM after that is your app's own business again. The hook listens to nothing but the console's cancel key event and SIGTERM, and Dagline hooks nothing at all unless your app calls `Hook`. Of the cancel key event it handles Ctrl+C alone: Ctrl+Break is not swallowed, so it ends the process as it would with no hook. The hook reads where the run is from its snapshot, so after a `Drain` your app asks of the run, the next Ctrl+C stops it, and after a `Stop`, the next Ctrl+C ends the process. The display does not depend on the hook: any drain or stop of the run shows the banner.
 
 ### The banner
 
@@ -150,7 +150,7 @@ Once a drain has been applied, one line appears under the header:
  DRAINING  letting 11 running tasks finish · Ctrl+C again to stop
 ```
 
-It says how many running tasks the run is letting finish. There is no time left to show, since a drain waits for as long as the tasks take, and the banner says what a second Ctrl+C does with `ConsoleStop`.
+It says how many running tasks the run is letting finish. There is no time left to show, since a drain waits for as long as the tasks take, and the banner says what a Ctrl+C now does with `ConsoleStop`: it stops the run, whoever asked for the drain.
 
 Once a stop has been applied, after a drain or not, the line says so instead:
 

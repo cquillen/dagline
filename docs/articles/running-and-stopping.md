@@ -217,11 +217,15 @@ return result.Outcome.ToExitCode();
 
 <xref:Dagline.ConsoleStop.Hook*> hooks the console's cancel key and SIGTERM, which a service manager or a container runtime sends to ask a process to end, to the run you give it:
 
-- **The first Ctrl+C** drains the run.
-- **The second Ctrl+C**, or **a SIGTERM** at any time, stops it. SIGTERM skips the drain because a process manager kills the process soon after sending it.
-- **After that** nothing more is asked and nothing is swallowed, so the operating system ends the process. That is the way out of an app that hangs, even after a stop.
+Each Ctrl+C takes the run one step on from where it is:
 
-Each Ctrl+C and SIGTERM that drains or stops is swallowed, so the process lives on and the run returns its result. There is no option to leave SIGTERM out. The hook counts its own presses, so a drain your app asks for itself does not make the next Ctrl+C a stop. Disposing the hook unhooks both. The hook needs a run, so hook it once the run has started: before that, Ctrl+C ends the process as the operating system would, and nothing has started that a drain could let finish. See [The terminal display](terminal-ui.md#draining-and-stopping).
+- **A Ctrl+C on a run with no drain applied** drains it.
+- **A Ctrl+C on a run with a drain applied**, or **a SIGTERM** at any time, stops it. SIGTERM skips the drain because a process manager kills the process soon after sending it.
+- **Once a stop is applied** nothing more is asked and nothing is swallowed, so the operating system ends the process. That is the way out of an app that hangs, even after a stop.
+
+So two presses on a run nobody has drained drain it and then stop it. The hook reads where the run is from its snapshot, so it does not matter who asked for the drain or the stop: one press on a run your app drained with `Drain` stops it, and a press on a run your app stopped, with `Stop` or its token, goes to the operating system and ends the process.
+
+Each Ctrl+C and SIGTERM that drains or stops is swallowed, so the process lives on and the run returns its result. There is no option to leave SIGTERM out. Disposing the hook unhooks both. The hook needs a run, so hook it once the run has started: before that, Ctrl+C ends the process as the operating system would, and nothing has started that a drain could let finish. See [The terminal display](terminal-ui.md#draining-and-stopping).
 
 On Windows, .NET raises SIGTERM when the machine shuts down or the user logs off, and Windows ends the process a few seconds later whatever the hook does. On a platform where .NET cannot hook SIGTERM, the hook listens to Ctrl+C alone.
 
