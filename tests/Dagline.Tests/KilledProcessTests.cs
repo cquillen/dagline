@@ -14,6 +14,7 @@ public class KilledProcessTests
         => EveryCutContinuesAsExpected(JournalDurability.HandedToOperatingSystem);
 
     [Test]
+    [NotInParallel(DiskHeavy.Key)]
     [Arguments(JournalDurability.FlushedToDisk)]
     [Arguments(JournalDurability.HandedToOperatingSystem)]
     public async Task A_journal_cut_before_its_run_ended_entry_is_listed_as_died(JournalDurability durability)
@@ -34,6 +35,7 @@ public class KilledProcessTests
     }
 
     [Test]
+    [NotInParallel(DiskHeavy.Key)]
     [Arguments(JournalDurability.FlushedToDisk)]
     [Arguments(JournalDurability.HandedToOperatingSystem)]
     public async Task A_new_journals_header_and_first_run_are_on_disk_before_any_task_starts(JournalDurability durability)

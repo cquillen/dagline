@@ -15,7 +15,7 @@ public class SnapshotAnswerTests
         var clock = new FakeTimeProvider(_runStart);
         var earlierGraph = new GraphBuilder();
         earlierGraph.Task("earlier", _ => Task.CompletedTask);
-        var first = await Runner.RunAsync(earlierGraph.Build(), new RunOptions { Journal = Journal.New(temporary.Path), TimeProvider = clock });
+        var first = await Runner.RunAsync(earlierGraph.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path), TimeProvider = clock });
 
         var checking = new PausedBody();
         var noisyWork = new PausedBody();
@@ -59,7 +59,7 @@ public class SnapshotAnswerTests
         // Scripted, so that every report the bodies make before they pause has been applied when the test reads the run.
         var run = ScriptedRun.Start(
             builder.Build(),
-            new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id), TimeProvider = clock });
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id), TimeProvider = clock });
         run.Pump();
         clock.Advance(TimeSpan.FromSeconds(5));
         checking.Release();
@@ -116,7 +116,7 @@ public class SnapshotAnswerTests
         firstShard.Task("check", context => throw context.Fail("bad data"));
         firstGraph.Task("export", _ => Task.CompletedTask);
         firstGraph.Task("publish", _ => Task.CompletedTask);
-        var first = await Runner.RunAsync(firstGraph.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(firstGraph.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
 
         var builder = new GraphBuilder();
         var shard = builder.Group("shard-1");
@@ -129,7 +129,7 @@ public class SnapshotAnswerTests
 
         var second = await Runner.RunAsync(
             builder.Build(),
-            new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id), Reporters = [reporter] });
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id), Reporters = [reporter] });
 
         reporter.Snapshots[0].EarlierSuccesses.Select(task => task.Path).ShouldBe([load.Path, export.Path, publish.Path]);
         second.Snapshot.EarlierSuccesses.Select(task => task.Path).ShouldBe([load.Path, export.Path, publish.Path]);

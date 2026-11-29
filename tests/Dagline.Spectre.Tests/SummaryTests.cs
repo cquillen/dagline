@@ -43,7 +43,7 @@ public class SummaryTests
         first.Task("report", _ => Task.CompletedTask).After(firstB);
         first.Task("old", context => throw context.Fail("no entities"));
         first.Task("gone", _ => Task.CompletedTask);
-        var earlier = await Runner.RunAsync(first.Build(), new RunOptions { Journal = Journal.New(temporary.Path, "all shards") });
+        var earlier = await Runner.RunAsync(first.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path, "all shards") });
         var id = earlier.Snapshot.Journal!.Id;
         var second = new GraphBuilder();
         second.Task("a", _ => Task.CompletedTask);
@@ -53,7 +53,7 @@ public class SummaryTests
             throw context.Fail("1 bad entity");
         });
         second.Task("report", _ => Task.CompletedTask).After(b);
-        var options = new RunOptions { Journal = Journal.Continue(temporary.Path, id) };
+        var options = new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) };
 
         await using var display = await DisplayRun.StartAsync(second.Build(), 100, 20, options);
         var summary = await display.EndAsync();
@@ -86,7 +86,7 @@ public class SummaryTests
         using var temporary = new TemporaryDirectory();
         var builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
-        var journal = JournalWriteFailure.SettleOf("load").WithMessage("disk full").In(Journal.New(temporary.Path));
+        var journal = JournalWriteFailure.SettleOf("load").WithMessage("disk full").In(QuickJournal.New(temporary.Path));
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 20, new RunOptions { Journal = journal });
         var result = display.Finish();
@@ -106,7 +106,7 @@ public class SummaryTests
         using var temporary = new TemporaryDirectory();
         var builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
-        var journal = JournalWriteFailure.EndOfRun().WithMessage("disk full").In(Journal.New(temporary.Path));
+        var journal = JournalWriteFailure.EndOfRun().WithMessage("disk full").In(QuickJournal.New(temporary.Path));
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 20, new RunOptions { Journal = journal });
         var result = display.Finish();

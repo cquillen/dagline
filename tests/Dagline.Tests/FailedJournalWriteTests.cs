@@ -154,7 +154,7 @@ public class FailedJournalWriteTests
         var first = builder.Task("first", _ => Task.CompletedTask);
         builder.Task("second", _ => Task.CompletedTask).After(first);
         var reporter = new RecordingReporter();
-        var journal = JournalWriteFailure.EndOfRun().In(Journal.New(temporary.Path));
+        var journal = JournalWriteFailure.EndOfRun().In(QuickJournal.New(temporary.Path));
 
         var result = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = journal, Reporters = [reporter] });
 
@@ -197,7 +197,7 @@ public class FailedJournalWriteTests
         var load = builder.Task("load", _ => Task.CompletedTask);
         var publish = builder.Task("publish", _ => Task.CompletedTask).Requires(load);
         var reporter = new RecordingReporter();
-        var journal = JournalWriteFailure.SettleOf("load").In(Journal.New(temporary.Path));
+        var journal = JournalWriteFailure.SettleOf("load").In(QuickJournal.New(temporary.Path));
 
         var result = ScriptedRun.Start(builder.Build(), Options(journal, reporter)).Finish(TimeSpan.Zero);
 
@@ -227,7 +227,7 @@ public class FailedJournalWriteTests
         var output = builder.Group("output");
         var publish = output.Task("publish", _ => Task.CompletedTask).Requires(load).Limit("database");
         var reporter = new RecordingReporter();
-        var journal = JournalWriteFailure.StartOf("output/publish").In(Journal.New(temporary.Path));
+        var journal = JournalWriteFailure.StartOf("output/publish").In(QuickJournal.New(temporary.Path));
         var options = Options(journal, reporter) with { Limits = new Dictionary<string, int> { ["database"] = 1 } };
 
         var result = ScriptedRun.Start(builder.Build(), options).Finish(TimeSpan.Zero);
@@ -262,7 +262,7 @@ public class FailedJournalWriteTests
         var store = builder.Task("store", _ => Task.CompletedTask);
         builder.Task("publish", _ => Task.CompletedTask).Requires(load);
         var reporter = new RecordingReporter();
-        var journal = JournalWriteFailure.RunStart().In(Journal.New(temporary.Path));
+        var journal = JournalWriteFailure.RunStart().In(QuickJournal.New(temporary.Path));
 
         var result = ScriptedRun.Start(builder.Build(), Options(journal, reporter)).Finish(TimeSpan.Zero);
 
@@ -309,7 +309,7 @@ public class FailedJournalWriteTests
             }
         });
         var reporter = new RecordingReporter();
-        var journal = JournalWriteFailure.CheckpointSaveOf("saves").In(Journal.New(temporary.Path));
+        var journal = JournalWriteFailure.CheckpointSaveOf("saves").In(QuickJournal.New(temporary.Path));
 
         run = ScriptedRun.Start(builder.Build(), Options(journal, reporter, TimeSpan.FromSeconds(30)));
         var result = run.Finish(TimeSpan.Zero);
@@ -346,7 +346,7 @@ public class FailedJournalWriteTests
         builder.Task("fails", fails.Body);
         builder.Task("saver", saver.Body);
         var reporter = new RecordingReporter();
-        var journal = JournalWriteFailure.SettleOf("fails").In(Journal.New(temporary.Path));
+        var journal = JournalWriteFailure.SettleOf("fails").In(QuickJournal.New(temporary.Path));
         var run = ScriptedRun.Start(builder.Build(), Options(journal, reporter, TimeSpan.FromSeconds(30)));
         run.Pump();
         var context = await saver.Started;
@@ -374,7 +374,7 @@ public class FailedJournalWriteTests
         var load = builder.Task("load", _ => Task.CompletedTask);
         builder.Task("publish", _ => Task.CompletedTask).Requires(load);
         var reporter = new RecordingReporter();
-        var journal = JournalWriteFailure.EndOfRun().In(Journal.New(temporary.Path));
+        var journal = JournalWriteFailure.EndOfRun().In(QuickJournal.New(temporary.Path));
 
         var result = ScriptedRun.Start(builder.Build(), Options(journal, reporter)).Finish(TimeSpan.Zero);
 
@@ -397,7 +397,7 @@ public class FailedJournalWriteTests
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
         var reporter = new RecordingReporter();
-        var journal = JournalWriteFailure.SettleOf("load").In(Journal.New(temporary.Path));
+        var journal = JournalWriteFailure.SettleOf("load").In(QuickJournal.New(temporary.Path));
         var run = ScriptedRun.Start(builder.Build(), Options(journal, reporter, TimeSpan.FromSeconds(30)));
         run.Pump();
         run.Run.Stop();
@@ -431,7 +431,7 @@ public class FailedJournalWriteTests
         var reporter = new RecordingReporter();
         var broken = new InvalidOperationException("broken reporter");
         var failing = new ReporterThatFailsAtTheEnd(broken);
-        var journal = JournalWriteFailure.SettleOf("load").In(Journal.New(temporary.Path));
+        var journal = JournalWriteFailure.SettleOf("load").In(QuickJournal.New(temporary.Path));
         var options = Options(journal, reporter) with { Reporters = [reporter, failing] };
 
         var result = ScriptedRun.Start(builder.Build(), options).Finish(TimeSpan.Zero);

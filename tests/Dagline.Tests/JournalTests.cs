@@ -16,7 +16,7 @@ public class JournalTests
         var builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
 
-        var journal = Journal.New(directory, "all shards");
+        var journal = QuickJournal.New(directory, "all shards");
         Directory.Exists(directory).ShouldBeFalse();
         var result = await Runner.RunAsync(
             builder.Build(),
@@ -40,10 +40,10 @@ public class JournalTests
 
         var first = await Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.New(temporary.Path), TimeProvider = new FakeTimeProvider(_created) });
+            new RunOptions { Journal = QuickJournal.New(temporary.Path), TimeProvider = new FakeTimeProvider(_created) });
         var second = await Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.New(temporary.Path), TimeProvider = new FakeTimeProvider(_created) });
+            new RunOptions { Journal = QuickJournal.New(temporary.Path), TimeProvider = new FakeTimeProvider(_created) });
 
         second.Snapshot.Journal!.Id.ShouldNotBe(first.Snapshot.Journal!.Id);
         Directory.GetFiles(temporary.Path, "*.journal").Length.ShouldBe(2);
@@ -60,10 +60,10 @@ public class JournalTests
 
         var inDirectory = await Should.ThrowAsync<JournalNotFoundException>(() => Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.Continue(temporary.Path, "20261111T041200Z-a3f9c2"), Reporters = [reporter] }));
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, "20261111T041200Z-a3f9c2"), Reporters = [reporter] }));
         var inMissingDirectory = await Should.ThrowAsync<JournalNotFoundException>(() => Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.Continue(temporary.Combine("missing"), "20261111T041200Z-a3f9c2"), Reporters = [reporter] }));
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Combine("missing"), "20261111T041200Z-a3f9c2"), Reporters = [reporter] }));
 
         reporter.Events.ShouldBeEmpty();
         (inDirectory.Id, inDirectory.Directory).ShouldBe(("20261111T041200Z-a3f9c2", temporary.Path));
@@ -133,13 +133,13 @@ public class JournalTests
             return Task.CompletedTask;
         }).Requires(load);
         var graph = builder.Build();
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         copying = false;
         var reporter = new RecordingReporter();
 
         var fromTheCopy = await Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.Continue(copies.Path, first.Snapshot.Journal!.Id), Reporters = [reporter] });
+            new RunOptions { Journal = QuickJournal.Continue(copies.Path, first.Snapshot.Journal!.Id), Reporters = [reporter] });
 
         fromTheCopy.Outcome.ShouldBe(RunOutcome.Complete);
         fromTheCopy.Snapshot[load.Path].IsEarlierSuccess.ShouldBeTrue();

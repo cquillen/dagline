@@ -92,7 +92,7 @@ public class HeaderTests
         var a = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("a", a.Body);
-        var options = new RunOptions { Journal = Journal.New(temporary.Path, "all shards") };
+        var options = new RunOptions { Journal = QuickJournal.New(temporary.Path, "all shards") };
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24, options);
         await a.Started;
@@ -111,13 +111,13 @@ public class HeaderTests
         var first = new GraphBuilder();
         first.Task("a", _ => Task.CompletedTask);
         first.Task("b", _ => throw new InvalidOperationException("not yet"));
-        var earlier = await Runner.RunAsync(first.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
+        var earlier = await Runner.RunAsync(first.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var id = earlier.Snapshot.Journal!.Id;
         var b = new PausedBody();
         var second = new GraphBuilder();
         second.Task("a", _ => Task.CompletedTask);
         second.Task("b", b.Body);
-        var options = new RunOptions { Journal = Journal.Continue(temporary.Path, id) };
+        var options = new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) };
 
         await using var display = await DisplayRun.StartAsync(second.Build(), 80, 24, options);
         await b.Started;

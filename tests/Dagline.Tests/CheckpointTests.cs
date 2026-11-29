@@ -24,9 +24,9 @@ public class CheckpointTests
         });
         var graph = builder.Build();
 
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         firstRun = false;
-        await Runner.RunAsync(graph, new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
+        await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
 
         handedBack.ShouldBe(["", "job-17"]);
     }
@@ -51,15 +51,16 @@ public class CheckpointTests
         });
         var graph = builder.Build();
 
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) }, cancellationToken: stop.Token);
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) }, cancellationToken: stop.Token);
         firstRun = false;
-        await Runner.RunAsync(graph, new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
+        await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
 
         first.Snapshot[export.Path].Status.ShouldBe(NodeStatus.Cancelled);
         handedBack.ShouldBe(["", "job-17"]);
     }
 
     [Test]
+    [NotInParallel(DiskHeavy.Key)]
     public async Task A_checkpoint_saved_by_a_process_that_is_then_killed_is_handed_back_because_the_save_returns_once_it_is_on_disk()
     {
         using var temporary = new TemporaryDirectory();
@@ -98,10 +99,10 @@ public class CheckpointTests
         var without = new GraphBuilder();
         without.Task("other", _ => Task.CompletedTask);
 
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var id = first.Snapshot.Journal!.Id;
-        await Runner.RunAsync(without.Build(), new RunOptions { Journal = Journal.Continue(temporary.Path, id) });
-        var third = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.Continue(temporary.Path, id) });
+        await Runner.RunAsync(without.Build(), new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) });
+        var third = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) });
 
         third.Snapshot[export.Path].IsEarlierSuccess.ShouldBeTrue();
     }
@@ -151,9 +152,9 @@ public class CheckpointTests
         });
         var graph = builder.Build();
 
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         firstRun = false;
-        await Runner.RunAsync(graph, new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
+        await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
 
         handedBack.ShouldBe(["", "job-18"]);
     }
@@ -179,9 +180,9 @@ public class CheckpointTests
         });
         var graph = builder.Build();
 
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         firstRun = false;
-        await Runner.RunAsync(graph, new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
+        await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
 
         handedBack.ShouldBe(["", ""]);
     }
@@ -205,7 +206,7 @@ public class CheckpointTests
             lengths.Add(journal.Length);
         });
 
-        await Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
+        await Runner.RunAsync(builder.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
 
         lengths[1].ShouldBe(lengths[0]);
         lengths[2].ShouldBeGreaterThan(lengths[1]);
@@ -243,11 +244,11 @@ public class CheckpointTests
         });
         var graph = builder.Build();
 
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path), MaxRunningTasks = 1 });
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path), MaxRunningTasks = 1 });
         firstRun = false;
         await Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id), MaxRunningTasks = 1 });
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id), MaxRunningTasks = 1 });
 
         refused.Select(exception => exception.ParamName).ShouldBe(["text", "text"]);
         handedBack.ShouldBe(["", "", fits, fitsInWideCharacters]);
@@ -289,9 +290,9 @@ public class CheckpointTests
         });
         var graph = builder.Build();
 
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         firstRun = false;
-        await Runner.RunAsync(graph, new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
+        await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
 
         first.Snapshot.Failed.Single().Message.ShouldBe("job 17 failed");
         handedBack.ShouldBe(["", "job-17"]);
@@ -397,7 +398,7 @@ public class CheckpointTests
 
         var result = await Runner.RunAsync(
             builder.Build(),
-            new RunOptions { Journal = Journal.New(temporary.Path), Reporters = [reporter] });
+            new RunOptions { Journal = QuickJournal.New(temporary.Path), Reporters = [reporter] });
 
         reporter.Lines.ShouldBe(
         [

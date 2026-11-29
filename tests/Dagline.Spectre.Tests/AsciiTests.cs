@@ -39,7 +39,7 @@ public class AsciiTests
             await cancel.Body(context);
         });
         builder.Task("later", _ => Task.CompletedTask).Requires(builder.Task("held", _ => Task.CompletedTask));
-        var options = new RunOptions { Journal = Journal.New(temporary.Path, "all shards ✓"), MaxRunningTasks = 3 };
+        var options = new RunOptions { Journal = QuickJournal.New(temporary.Path, "all shards ✓"), MaxRunningTasks = 3 };
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 30, options, ascii: true, stop: stop.Token);
         await work.Started;
@@ -87,7 +87,7 @@ public class AsciiTests
         using var temporary = new TemporaryDirectory();
         var builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
-        var journal = JournalWriteFailure.SettleOf("load").WithMessage("disk full — no space").In(Journal.New(temporary.Path));
+        var journal = JournalWriteFailure.SettleOf("load").WithMessage("disk full — no space").In(QuickJournal.New(temporary.Path));
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 20, new RunOptions { Journal = journal }, ascii: true);
         display.Finish();

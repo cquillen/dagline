@@ -2,7 +2,7 @@ namespace Dagline.TestSupport;
 
 /// <summary>
 /// The one write of a real journal that a test makes fail during a run, chosen by name:
-/// <c>JournalWriteFailure.SettleOf("load").In(Journal.New(temporary.Path))</c>. Every other write reaches the real file.
+/// <c>JournalWriteFailure.SettleOf("load").In(QuickJournal.New(temporary.Path))</c>. Every other write reaches the real file.
 /// </summary>
 /// <remarks>
 /// <para>

@@ -184,14 +184,14 @@ public class GroupsTests
         var earlierGroup = first.Group("g");
         earlierGroup.Task("a", _ => Task.CompletedTask);
         earlierGroup.Task("b", _ => throw new InvalidOperationException("not yet"));
-        var earlier = await Runner.RunAsync(first.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
+        var earlier = await Runner.RunAsync(first.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var b = new PausedBody();
         var second = new GraphBuilder();
         var group = second.Group("g");
         group.Task("a", _ => Task.CompletedTask);
         group.Task("b", b.Body);
         group.Task("c", _ => Task.CompletedTask);
-        var options = new RunOptions { Journal = Journal.Continue(temporary.Path, earlier.Snapshot.Journal!.Id) };
+        var options = new RunOptions { Journal = QuickJournal.Continue(temporary.Path, earlier.Snapshot.Journal!.Id) };
 
         await using var display = await DisplayRun.StartAsync(second.Build(), 60, 20, options);
         await b.Started;

@@ -25,7 +25,7 @@ public class PlainTextJournalTests
         firstBuilder.Task("gone", _ => Task.CompletedTask);
         var first = await Runner.RunAsync(
             firstBuilder.Build(),
-            new RunOptions { Journal = Journal.New(temporary.Path, "all shards"), TimeProvider = new FakeTimeProvider(_firstRunStart) });
+            new RunOptions { Journal = QuickJournal.New(temporary.Path, "all shards"), TimeProvider = new FakeTimeProvider(_firstRunStart) });
         var id = first.Snapshot.Journal!.Id;
 
         var clock = new FakeTimeProvider(_secondRunStart);
@@ -38,7 +38,7 @@ public class PlainTextJournalTests
         builder.Task("report", report.Body).After(secondB);
         var run = ScriptedRun.Start(
             builder.Build(),
-            new RunOptions { Journal = Journal.Continue(temporary.Path, id), TimeProvider = clock, Reporters = [new PlainTextReporter(writer, clock)] });
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id), TimeProvider = clock, Reporters = [new PlainTextReporter(writer, clock)] });
         run.Pump();
         clock.Advance(TimeSpan.FromSeconds(4));
         b.Release();
@@ -82,7 +82,7 @@ public class PlainTextJournalTests
 
         var result = await Runner.RunAsync(
             builder.Build(),
-            new RunOptions { Journal = Journal.New(temporary.Path), TimeProvider = clock, Reporters = [new PlainTextReporter(writer, clock)] });
+            new RunOptions { Journal = QuickJournal.New(temporary.Path), TimeProvider = clock, Reporters = [new PlainTextReporter(writer, clock)] });
 
         var id = result.Snapshot.Journal!.Id;
         id.ShouldStartWith("20261111T041200Z-");
@@ -119,7 +119,7 @@ public class PlainTextJournalTests
             builder.Build(),
             new RunOptions
             {
-                Journal = Journal.New(temporary.Path, "first shard"),
+                Journal = QuickJournal.New(temporary.Path, "first shard"),
                 TimeProvider = clock,
                 Reporters = [new PlainTextReporter(writer, clock)],
             });
@@ -148,7 +148,7 @@ public class PlainTextJournalTests
         shard.Task("store", context => fail ? throw context.Fail("disk full") : Task.CompletedTask);
         var first = await Runner.RunAsync(
             builder.Build(),
-            new RunOptions { Journal = Journal.New(temporary.Path), TimeProvider = new FakeTimeProvider(_firstRunStart) });
+            new RunOptions { Journal = QuickJournal.New(temporary.Path), TimeProvider = new FakeTimeProvider(_firstRunStart) });
         fail = false;
 
         var clock = new FakeTimeProvider(_secondRunStart);
@@ -162,7 +162,7 @@ public class PlainTextJournalTests
             again.Build(),
             new RunOptions
             {
-                Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id),
+                Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id),
                 TimeProvider = clock,
                 Reporters = [new PlainTextReporter(writer, clock)],
             });
@@ -216,7 +216,7 @@ public class PlainTextJournalTests
         var graph = builder.Build();
         var first = await Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.New(temporary.Path), TimeProvider = new FakeTimeProvider(_firstRunStart) });
+            new RunOptions { Journal = QuickJournal.New(temporary.Path), TimeProvider = new FakeTimeProvider(_firstRunStart) });
         fail = false;
 
         var clock = new FakeTimeProvider(_secondRunStart);
@@ -225,7 +225,7 @@ public class PlainTextJournalTests
             graph,
             new RunOptions
             {
-                Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id),
+                Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id),
                 TimeProvider = clock,
                 Reporters = [new PlainTextReporter(writer, clock)],
             });
@@ -248,7 +248,7 @@ public class PlainTextJournalTests
         larger.Task("gone", _ => Task.CompletedTask);
         var first = await Runner.RunAsync(
             larger.Build(),
-            new RunOptions { Journal = Journal.New(temporary.Path), TimeProvider = new FakeTimeProvider(_firstRunStart) });
+            new RunOptions { Journal = QuickJournal.New(temporary.Path), TimeProvider = new FakeTimeProvider(_firstRunStart) });
 
         var clock = new FakeTimeProvider(_secondRunStart);
         var writer = new StringWriter();
@@ -258,7 +258,7 @@ public class PlainTextJournalTests
             smaller.Build(),
             new RunOptions
             {
-                Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id),
+                Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id),
                 TimeProvider = clock,
                 Reporters = [new PlainTextReporter(writer, clock)],
             });

@@ -19,12 +19,12 @@ public class TaskCountsTests
         mixed.Task("verify", context => fail ? throw context.Fail("bad data") : Task.CompletedTask);
         var graph = builder.Build();
 
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         fail = false;
         var reporter = new RecordingReporter();
         var second = await Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id), Reporters = [reporter] });
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id), Reporters = [reporter] });
 
         var start = reporter.Snapshots[0];
         start.Counts.EarlierSuccesses.ShouldBe(2);
@@ -69,12 +69,12 @@ public class TaskCountsTests
         });
         var graph = builder.Build();
 
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         fail = false;
         var reporter = new RecordingReporter();
         var second = await Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id), Reporters = [reporter] });
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id), Reporters = [reporter] });
 
         var start = reporter.Snapshots[0];
         start[tenant.Path].WarningCount.ShouldBe(101);

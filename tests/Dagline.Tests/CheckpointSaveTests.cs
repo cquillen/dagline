@@ -14,6 +14,7 @@ public class CheckpointSaveTests
     private static readonly TimeSpan _gracePeriod = TimeSpan.FromSeconds(30);
 
     [Test]
+    [NotInParallel(DiskHeavy.Key)]
     public async Task A_save_completes_only_once_the_loop_has_written_its_entry_flushed_to_the_disk_and_then_reads_back()
     {
         using var temporary = new TemporaryDirectory();
@@ -91,7 +92,7 @@ public class CheckpointSaveTests
         using var temporary = new TemporaryDirectory();
         var clock = new FakeTimeProvider(_runStart);
         var export = new PausedBody();
-        var run = ScriptedRun.Start(OneTask(export), StoppingOptions(Journal.New(temporary.Path), clock));
+        var run = ScriptedRun.Start(OneTask(export), StoppingOptions(QuickJournal.New(temporary.Path), clock));
         run.Pump();
         var context = await export.Started;
         run.Run.Stop();
@@ -114,7 +115,7 @@ public class CheckpointSaveTests
         using var temporary = new TemporaryDirectory();
         var clock = new FakeTimeProvider(_runStart);
         var export = new PausedBody();
-        var run = ScriptedRun.Start(OneTask(export), StoppingOptions(Journal.New(temporary.Path), clock));
+        var run = ScriptedRun.Start(OneTask(export), StoppingOptions(QuickJournal.New(temporary.Path), clock));
         run.Pump();
         var context = await export.Started;
         run.Run.Stop();
@@ -137,7 +138,7 @@ public class CheckpointSaveTests
         using var temporary = new TemporaryDirectory();
         var clock = new FakeTimeProvider(_runStart);
         var export = new PausedBody();
-        var run = ScriptedRun.Start(OneTask(export), StoppingOptions(Journal.New(temporary.Path), clock));
+        var run = ScriptedRun.Start(OneTask(export), StoppingOptions(QuickJournal.New(temporary.Path), clock));
         run.Pump();
         var context = await export.Started;
         run.Run.Stop();
@@ -233,7 +234,7 @@ public class CheckpointSaveTests
         });
         var next = ScriptedRun.Start(
             builder.Build(),
-            new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id) }).Finish(TimeSpan.Zero);
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) }).Finish(TimeSpan.Zero);
         next.Outcome.ShouldBe(RunOutcome.Complete);
         return handedBack;
     }
