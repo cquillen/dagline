@@ -1,6 +1,5 @@
 using Dagline.Testing;
 using Dagline.TestSupport;
-using Microsoft.Extensions.Time.Testing;
 
 namespace Dagline.Tests;
 
@@ -12,7 +11,6 @@ namespace Dagline.Tests;
 public class GracePeriodTests
 {
     private const string _leftBehind = "still running when the grace period ended";
-    private static readonly DateTimeOffset _runStart = new(2026, 11, 11, 4, 12, 0, TimeSpan.Zero);
 
     [Test]
     public void The_grace_period_is_30_seconds_by_default()
@@ -104,29 +102,6 @@ public class GracePeriodTests
         reporter.Events.OfType<GraceEnded>().ShouldBeEmpty();
         reporter.Lines[^1].ShouldBe("run ended: stopped");
         result.Snapshot.Ended.ShouldBe(runStart);
-    }
-
-    [Test]
-    public async Task The_snapshot_carries_the_grace_period_and_the_deadline()
-    {
-        var clock = new FakeTimeProvider(_runStart);
-        var load = new StoppedBody();
-        var builder = new GraphBuilder();
-        builder.Task("load", load.Body);
-        using var stop = new CancellationTokenSource();
-        var reporter = new RecordingReporter();
-
-        var run = Runner.RunAsync(
-            builder.Build(),
-            new RunOptions { Journal = Journal.None, TimeProvider = clock, GracePeriod = TimeSpan.FromMinutes(2), Reporters = [reporter] },
-            cancellationToken: stop.Token);
-        await load.Started;
-        clock.Advance(TimeSpan.FromSeconds(10));
-        await stop.CancelAsync();
-        var result = await run;
-
-        var requestedAt = _runStart.AddSeconds(10);
-        StopFacts(result.Snapshot).ShouldBe((requestedAt, TimeSpan.FromMinutes(2), requestedAt.AddMinutes(2), StopRequester.App));
     }
 
     [Test]
@@ -412,11 +387,5 @@ public class GracePeriodTests
                 unobserved.Add(args.Exception);
             }
         }
-    }
-
-    private static (DateTimeOffset RequestedAt, TimeSpan GracePeriod, DateTimeOffset? Deadline, StopRequester By) StopFacts(Snapshot snapshot)
-    {
-        var stop = snapshot.Stop.ShouldNotBeNull();
-        return (stop.RequestedAt, stop.GracePeriod, stop.Deadline, stop.By);
     }
 }

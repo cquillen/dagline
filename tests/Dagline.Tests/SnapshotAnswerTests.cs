@@ -139,17 +139,6 @@ public class SnapshotAnswerTests
     }
 
     [Test]
-    public async Task A_run_with_no_journal_has_no_earlier_successes()
-    {
-        var builder = new GraphBuilder();
-        builder.Task("load", _ => Task.CompletedTask);
-
-        var result = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None });
-
-        result.Snapshot.EarlierSuccesses.ShouldBeEmpty();
-    }
-
-    [Test]
     public void The_facts_of_a_stop_the_app_asked_for_say_the_app_asked()
     {
         using var stop = new CancellationTokenSource();

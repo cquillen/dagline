@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
@@ -166,23 +167,28 @@ public class ProgressTests
         var shard = builder.Group("shard-1");
         var tenant = shard.Group("tenant-a");
         var loadTask = tenant.Task("load", load.Body);
-        var reporter = new RecordingReporter();
-
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        var source = await reporter.Source;
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None });
+        run.Pump();
         var context = await load.Started;
-        var beforeTheProgress = source.Current;
+        var beforeTheProgress = run.Run.Current;
+
         context.SetStatusText("loading entities");
         context.SetCount(17, 40);
-        var afterTheProgress = source.Current;
+        run.Pump();
+        var afterTheProgress = run.Run.Current;
         load.Release();
-        await run;
+        run.Finish(TimeSpan.Zero);
 
         afterTheProgress[loadTask.Path].StatusText.ShouldBe("loading entities");
-        afterTheProgress[tenant.Path].ShouldBeSameAs(beforeTheProgress[tenant.Path]);
-        afterTheProgress[shard.Path].ShouldBeSameAs(beforeTheProgress[shard.Path]);
-        afterTheProgress[shard.Path].StatusText.ShouldBeNull();
-        afterTheProgress[shard.Path].Count.ShouldBeNull();
+        foreach (var group in new[] { tenant.Path, shard.Path })
+        {
+            var before = beforeTheProgress[group];
+            var after = afterTheProgress[group];
+            after.StatusText.ShouldBeNull();
+            after.Count.ShouldBeNull();
+            (after.StatusText, after.Count, after.Total).ShouldBe((before.StatusText, before.Count, before.Total));
+            after.Counts.ByStatus().ShouldBe(before.Counts.ByStatus());
+        }
     }
 
     [Test]

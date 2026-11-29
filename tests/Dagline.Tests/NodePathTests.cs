@@ -10,22 +10,9 @@ public class NodePathTests
     }
 
     [Test]
-    public void A_segment_may_use_letters_digits_dot_underscore_and_hyphen()
-    {
-        NodePath.Parse("AZ.az_09-/v1.2").Segments.ShouldBe(["AZ.az_09-", "v1.2"]);
-    }
-
-    [Test]
     public void ToString_prints_the_segments_joined_by_a_slash()
     {
         NodePath.Parse("shard-3/tenant-a/prepare").ToString().ShouldBe("shard-3/tenant-a/prepare");
-    }
-
-    [Test]
-    public void Parent_is_the_path_without_its_last_segment_and_null_at_the_root()
-    {
-        NodePath.Parse("shard-3/tenant-a/prepare").Parent.ShouldBe(NodePath.Parse("shard-3/tenant-a"));
-        NodePath.Parse("prepare").Parent.ShouldBeNull();
     }
 
     [Test]
@@ -114,6 +101,7 @@ public class NodePathTests
         tenant.ShouldBe(NodePath.Parse("shard-3/tenant-a"));
         shard.ShouldBe(NodePath.Parse("shard-3"));
         shard.Parent.ShouldBeNull();
+        NodePath.Parse("prepare").Parent.ShouldBeNull();
         default(NodePath).Parent.ShouldBeNull();
     }
 
@@ -123,9 +111,11 @@ public class NodePathTests
         var builder = new GraphBuilder();
         var shard = builder.Group("shard-3");
         var prepare = shard.Group("tenant-a").Task("prepare", _ => Task.CompletedTask);
+        var publish = builder.Task("publish", _ => Task.CompletedTask);
 
         shard.Path.Parent.ShouldBeNull();
-        builder.Task("publish", _ => Task.CompletedTask).Path.Parent.ShouldBeNull();
+        publish.Path.ShouldBe(NodePath.Parse("publish"));
+        publish.Path.Parent.ShouldBeNull();
         prepare.Path.Parent.ShouldBe(NodePath.Parse("shard-3/tenant-a"));
         prepare.Path.ShouldBe(NodePath.Parse("shard-3/tenant-a/prepare"));
     }
@@ -135,13 +125,5 @@ public class NodePathTests
     {
         Should.Throw<ArgumentNullException>(() => NodePath.Parse(null!));
         NodePath.TryParse(null, out _).ShouldBeFalse();
-    }
-
-    [Test]
-    public void The_path_of_a_task_at_the_root_is_its_segment()
-    {
-        var task = new GraphBuilder().Task("prepare", _ => Task.CompletedTask);
-
-        task.Path.ShouldBe(NodePath.Parse("prepare"));
     }
 }

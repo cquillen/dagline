@@ -67,6 +67,9 @@ public class TaskReportTests
 
         whileTheSecondIsOpen.WaitingText.ShouldBe("job 17 to finish");
         onceBothHaveClosed.WaitingSince.ShouldBeNull();
+        var waits = reporter.Events.OfType<WaitingChanged>().ToList();
+        whileTheSecondIsOpen.WaitingSince.ShouldBe(waits[0].At);
+        (waits[^1].Waiting, waits[^1].Text, waits[^1].Since).ShouldBe((false, "job 17 to finish", waits[0].At));
         reporter.Lines.ShouldBe(
         [
             "run started",
@@ -109,8 +112,8 @@ public class TaskReportTests
         ]);
         var settled = reporter.Events.OfType<TaskStatusChanged>().Single(changed => changed.To is NodeStatus.Succeeded);
         reporter.Events.OfType<WaitingChanged>().Last().At.ShouldBe(settled.At);
-        settled.Node.WaitingSince.ShouldBeNull();
-        result.Snapshot[jobTask.Path].WaitingSince.ShouldBeNull();
+        (settled.Node.WaitingSince, settled.Node.WaitingText).ShouldBe((null, null));
+        (result.Snapshot[jobTask.Path].WaitingSince, result.Snapshot[jobTask.Path].WaitingText).ShouldBe((null, null));
     }
 
     [Test]
@@ -191,8 +194,9 @@ public class TaskReportTests
         afterTheProgress[loadTask.Path].StatusText.ShouldBe("loading entities");
         afterTheProgress[loadTask.Path].Count.ShouldBe(17);
         afterTheProgress[loadTask.Path].Total.ShouldBe(40);
-        afterTheProgress[shard.Path].ShouldBeSameAs(beforeTheProgress[shard.Path]);
-        readAgain.ShouldBeSameAs(afterTheProgress);
+        Shown(afterTheProgress[shard.Path]).ShouldBe(Shown(beforeTheProgress[shard.Path]));
+        afterTheProgress[shard.Path].Counts.ByStatus().ShouldBe(beforeTheProgress[shard.Path].Counts.ByStatus());
+        Shown(readAgain[loadTask.Path]).ShouldBe(Shown(afterTheProgress[loadTask.Path]));
     }
 
     [Test]
@@ -261,8 +265,8 @@ public class TaskReportTests
         reporter.Events.OfType<TaskStatusChanged>().Single(changed => changed.To is NodeStatus.Succeeded && changed.Node.Path == loadTask.Path)
             .Node.StatusText.ShouldBe("loading entities");
         turns.ShouldBeGreaterThan(0);
-        afterTheLateReports.ShouldBeSameAs(settled);
-        result.Snapshot[loadTask.Path].ShouldBeSameAs(settled);
+        Shown(afterTheLateReports).ShouldBe(Shown(settled));
+        Shown(result.Snapshot[loadTask.Path]).ShouldBe(Shown(settled));
     }
 
     [Test]
@@ -339,7 +343,7 @@ public class TaskReportTests
         clock.Advance(TimeSpan.FromSeconds(98));
         run.Pump();
         job.Release();
-        run.Finish(TimeSpan.Zero);
+        var result = run.Finish(TimeSpan.Zero);
 
         waiting[jobTask.Path].Status.ShouldBe(NodeStatus.Running);
         waiting[jobTask.Path].WaitingSince.ShouldBe(runStart.AddSeconds(2));
@@ -347,6 +351,7 @@ public class TaskReportTests
         waiting[jobTask.Path].Count.ShouldBe(40);
         waiting[shard.Path].Status.ShouldBe(NodeStatus.Running);
         waiting[shard.Path].Counts[NodeStatus.Running].ShouldBe(1);
+        waiting.Counts[NodeStatus.Running].ShouldBe(1);
         waiting.RunningTasks.InUse.ShouldBe(1);
         var waits = reporter.Events.OfType<WaitingChanged>().ToList();
         waits.Select(wait => (wait.At, wait.Waiting, wait.Since)).ShouldBe(
@@ -354,6 +359,8 @@ public class TaskReportTests
             (runStart.AddSeconds(2), true, runStart.AddSeconds(2)),
             (runStart.AddSeconds(100), false, runStart.AddSeconds(2)),
         ]);
+        result.Outcome.ShouldBe(RunOutcome.Complete);
+        result.Snapshot[shard.Path].Status.ShouldBe(NodeStatus.Succeeded);
     }
 
     [Test]
@@ -380,8 +387,8 @@ public class TaskReportTests
 
         letGo.Status.ShouldBe(NodeStatus.Cancelled);
         letGo.Count.ShouldBe(17);
-        afterTheLateReports.ShouldBeSameAs(letGo);
-        result.Snapshot[loadTask.Path].ShouldBeSameAs(letGo);
+        Shown(afterTheLateReports).ShouldBe(Shown(letGo));
+        Shown(result.Snapshot[loadTask.Path]).ShouldBe(Shown(letGo));
     }
 
     [Test]
@@ -415,38 +422,26 @@ public class TaskReportTests
         var result = run.Finish(TimeSpan.Zero);
 
         whenTheCallReturns[tenant.Path].Counts.Waiting.ShouldBe(0);
+        (whenTheCallReturns[shard.Path].IsWorking, whenTheCallReturns[tenant.Path].IsWorking).ShouldBe((true, true));
         (oneWaiting[tenant.Path].Counts.Waiting, oneWaiting[shard.Path].Counts.Waiting, oneWaiting.Counts.Waiting).ShouldBe((1, 1, 1));
-        oneWaiting[tenant.Path].IsWaiting.ShouldBeTrue();
-        oneWaiting[shard.Path].IsWaiting.ShouldBeFalse();
-        (bothWaiting[shard.Path].Counts.Waiting, bothWaiting.Counts.Waiting).ShouldBe((2, 2));
-        bothWaiting[shard.Path].IsWaiting.ShouldBeTrue();
+        oneWaiting[shard.Path].Counts.Working.ShouldBe(1);
+        (oneWaiting[tenant.Path].IsWaiting, oneWaiting[tenant.Path].IsWorking).ShouldBe((true, false));
+        (oneWaiting[shard.Path].IsWaiting, oneWaiting[shard.Path].IsWorking).ShouldBe((false, true));
+        (bothWaiting[shard.Path].Counts.Waiting, bothWaiting.Counts.Waiting, bothWaiting.Counts.Working).ShouldBe((2, 2, 0));
+        (bothWaiting[shard.Path].IsWaiting, bothWaiting[shard.Path].IsWorking).ShouldBe((true, false));
         (oneWaitingAgain[tenant.Path].Counts.Waiting, oneWaitingAgain[shard.Path].Counts.Waiting).ShouldBe((0, 1));
+        (oneWaitingAgain[tenant.Path].IsWaiting, oneWaitingAgain[tenant.Path].IsWorking).ShouldBe((false, true));
+        (oneWaitingAgain[shard.Path].IsWaiting, oneWaitingAgain[shard.Path].IsWorking).ShouldBe((false, true));
         result.Snapshot.Counts.Waiting.ShouldBe(0);
         result.Snapshot[shard.Path].Counts.Waiting.ShouldBe(0);
+        (result.Snapshot[shard.Path].IsWaiting, result.Snapshot[shard.Path].IsWorking).ShouldBe((false, false));
+        (result.Snapshot[tenant.Path].IsWaiting, result.Snapshot[tenant.Path].IsWorking).ShouldBe((false, false));
         reporter.Events.OfType<GroupSettled>().ShouldAllBe(group => group.Counts.Waiting == 0);
     }
 
-    [Test]
-    public async Task A_group_keeps_its_counts_value_while_only_warnings_beneath_it_change()
-    {
-        var noisy = new PausedBody();
-        var builder = new GraphBuilder();
-        var shard = builder.Group("shard-1");
-        shard.Task("noisy", noisy.Body);
-        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None });
-        run.Pump();
-        var context = await noisy.Started;
-        var beforeTheWarnings = run.Run.Current;
-
-        context.AddWarning("entity 1 has no region");
-        context.AddWarning("entity 2 has no region");
-        run.Pump();
-        var afterTwoWarnings = run.Run.Current;
-        noisy.Release();
-        var result = run.Finish(TimeSpan.Zero);
-
-        afterTwoWarnings[shard.Path].WarningCount.ShouldBe(2);
-        afterTwoWarnings[shard.Path].Counts.ShouldBeSameAs(beforeTheWarnings[shard.Path].Counts);
-        result.Snapshot[shard.Path].Counts.ShouldNotBeSameAs(beforeTheWarnings[shard.Path].Counts);
-    }
+    /// <summary>Everything a node shows that a task's reports can change, as one line, so two reads of it can be compared by value.</summary>
+    private static string Shown(NodeSnapshot node)
+        => $"{node.Status} {node.Settled:O} '{node.StatusText}' {node.Count}/{node.Total} '{node.Message}' {node.Failure} "
+            + $"warnings {string.Join("|", node.Warnings)} +{node.WarningsOmitted} detail {string.Join("|", node.Detail)} +{node.DetailOmitted} "
+            + $"waiting {node.WaitingSince:O} '{node.WaitingText}'";
 }

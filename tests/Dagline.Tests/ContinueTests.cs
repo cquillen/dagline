@@ -205,7 +205,7 @@ public class ContinueTests
         var builder = new GraphBuilder();
         var shard = builder.Group("shard-1");
         var done = shard.Group("tenant-a");
-        done.Task("load", _ => Task.CompletedTask);
+        var doneLoad = done.Task("load", _ => Task.CompletedTask);
         done.Task("verify", _ => Task.CompletedTask);
         var mixed = shard.Group("tenant-b");
         mixed.Task("load", _ => Task.CompletedTask);
@@ -226,7 +226,10 @@ public class ContinueTests
             (shard.Path, NodeStatus.Succeeded, 3),
         ]);
         settled[0].Counts[NodeStatus.Succeeded].ShouldBe(2);
+        settled[1].Counts[NodeStatus.Succeeded].ShouldBe(4);
         var start = reporter.Snapshots[0];
+        (start.Counts.EarlierSuccesses, start.Counts[NodeStatus.Succeeded], start.Counts.Unsucceeded).ShouldBe((3, 3, 1));
+        (start[doneLoad.Path].Counts.EarlierSuccesses, start[doneLoad.Path].Counts[NodeStatus.Succeeded]).ShouldBe((1, 1));
         start[done.Path].Status.ShouldBe(NodeStatus.Succeeded);
         start[done.Path].IsEarlierSuccess.ShouldBeTrue();
         start[done.Path].Counts.EarlierSuccesses.ShouldBe(2);
@@ -235,6 +238,7 @@ public class ContinueTests
         start[shard.Path].IsEarlierSuccess.ShouldBeFalse();
         start[shard.Path].Counts.EarlierSuccesses.ShouldBe(3);
         second.Snapshot.Counts.EarlierSuccesses.ShouldBe(3);
+        second.Snapshot.Counts.Unsucceeded.ShouldBe(0);
         second.Snapshot[shard.Path].Counts.EarlierSuccesses.ShouldBe(3);
     }
 
@@ -354,6 +358,7 @@ public class ContinueTests
 
         result.Snapshot.Journal.ShouldBeNull();
         result.Snapshot.Counts.EarlierSuccesses.ShouldBe(0);
+        result.Snapshot.EarlierSuccesses.ShouldBeEmpty();
         result.Snapshot[load.Path].IsEarlierSuccess.ShouldBeFalse();
     }
 }
