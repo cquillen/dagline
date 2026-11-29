@@ -243,7 +243,7 @@ public async Task A_failed_export_blocks_the_report()
 
 `Failed`, `Blocked`, `Cancelled`, `NeverReached`, `EarlierSuccesses`, `WithWarnings` and `Counts` on <xref:Dagline.Snapshot> answer most questions about a whole run without a reporter.
 
-On an `InstantClock`, a timer's due time is fixed when it is made or changed, from the clock's time at that moment, and firing it moves the clock to its due time if that is later than now, never backwards. Two tasks that each wait in parallel, one for an hour and one for two, leave the clock two hours on, not three, as the harness's own clock does; a task that waits an hour and then another hour leaves it two hours on, since its second delay is made once the first has ended. So the times a test reads from the run's snapshot are the times the run would really have taken.
+On an `InstantClock`, a timer's due time is fixed when it is made or changed, from the clock's time at that moment, and firing it moves the clock to its due time if that is later than now, never backwards. Two delays made before either fires, one of an hour and one of two, leave the clock two hours on, not three, as the harness's own clock would. A task that waits an hour and then another hour leaves it two hours on, since its second delay is made once the first has ended. The clock fires each timer on the thread pool as soon as it is made, though, so a delay made after another has already fired starts from the time that one moved the clock to: when tasks delay in parallel, the time a test reads afterwards lies between the longest of their waits and the sum of them, depending on the order things happened in. When exact times matter, use a [scripted run](#scripting-a-whole-run) and its clock.
 
 ### Do not hand an instant clock to a reporter
 

@@ -11,8 +11,11 @@ namespace Dagline.Testing;
 /// every run. Its <see cref="LocalTimeZone"/> is UTC. Time only moves forward, and only when a timer made from the clock fires.
 /// A timer's due time is fixed when it is made or changed: the clock's time at that moment plus its due time. The timer fires as
 /// soon as the thread pool runs it, first moving the clock to its due time if that is later than now, and leaving the clock where
-/// it is otherwise, so time never moves backwards. Two delays in flight at once therefore end at the later of the two, not at their
-/// sum, as on the clock of a <see cref="ScriptedRun"/>; delays made one after another, each once the last has ended, still add up.
+/// it is otherwise, so time never moves backwards. Two delays made before either fires end at the later of the two, not at their
+/// sum, as on the clock of a <see cref="ScriptedRun"/>. Delays made one after another, each once the last has ended, add up. A
+/// timer fires as soon as the thread pool runs it, so a delay made after another has fired starts from the time that one moved
+/// the clock to: after several concurrent delays the time is somewhere between the latest of them and their sum, depending on the
+/// order they were made and fired in. A test that needs exact times uses a scripted run's clock.
 /// <see cref="GetTimestamp"/> counts the same time as <see cref="GetUtcNow"/>, so elapsed time measured either way is the same.
 /// </para>
 /// <para>

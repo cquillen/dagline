@@ -33,9 +33,9 @@ public class InstantClockTests
     [Test]
     public async Task Two_delays_in_flight_at_once_end_at_the_later_of_the_two_not_their_sum()
     {
-        var clock = new InstantClock();
+        var (clock, delays) = DelaysAllMadeBeforeAnyFired(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2));
 
-        await Task.WhenAll(Task.Delay(TimeSpan.FromMinutes(1), clock), Task.Delay(TimeSpan.FromMinutes(2), clock));
+        await Task.WhenAll(delays);
 
         clock.GetUtcNow().ShouldBe(_start.AddMinutes(2));
     }
@@ -55,17 +55,13 @@ public class InstantClockTests
     [Test]
     public async Task With_several_delays_in_flight_the_time_moves_to_the_latest_due_time_and_never_moves_backwards()
     {
-        var clock = new InstantClock();
-        var started = clock.GetTimestamp();
+        var (clock, delays) = DelaysAllMadeBeforeAnyFired(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(3));
         var seen = new List<DateTimeOffset>();
 
-        await Task.WhenAll(
-            Task.Delay(TimeSpan.FromMinutes(1), clock).ContinueWith(_ => { lock (seen) { seen.Add(clock.GetUtcNow()); } }, TaskScheduler.Default),
-            Task.Delay(TimeSpan.FromMinutes(2), clock).ContinueWith(_ => { lock (seen) { seen.Add(clock.GetUtcNow()); } }, TaskScheduler.Default),
-            Task.Delay(TimeSpan.FromMinutes(3), clock).ContinueWith(_ => { lock (seen) { seen.Add(clock.GetUtcNow()); } }, TaskScheduler.Default));
+        await Task.WhenAll(delays.Select(delay => delay.ContinueWith(_ => { lock (seen) { seen.Add(clock.GetUtcNow()); } }, TaskScheduler.Default)));
 
         clock.GetUtcNow().ShouldBe(_start.AddMinutes(3));
-        clock.GetElapsedTime(started).ShouldBe(TimeSpan.FromMinutes(3));
+        clock.GetElapsedTime(0).ShouldBe(TimeSpan.FromMinutes(3));
         seen.Count.ShouldBe(3);
         seen.ShouldAllBe(time => time > _start && time <= _start.AddMinutes(3));
     }
@@ -184,4 +180,21 @@ public class InstantClockTests
     [Arguments(-1)]
     public void A_guard_of_zero_or_less_is_refused(int seconds) =>
         Should.Throw<ArgumentOutOfRangeException>(() => new InstantClock(TimeSpan.FromSeconds(seconds)));
+
+    // Each delay's due time is fixed from the clock's time when it is made, and a delay fires on the thread pool as soon as it is
+    // made, so a later delay can start from an earlier one's due time. Retry until none had fired before the last was made.
+    private static (InstantClock Clock, Task[] Delays) DelaysAllMadeBeforeAnyFired(params TimeSpan[] lengths)
+    {
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            var clock = new InstantClock();
+            var delays = lengths.Select(length => Task.Delay(length, clock)).ToArray();
+            if (clock.GetUtcNow() == _start)
+            {
+                return (clock, delays);
+            }
+        }
+
+        throw new InvalidOperationException("Every attempt had a delay fire before the last one was made.");
+    }
 }
