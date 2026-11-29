@@ -342,7 +342,9 @@ public class GracePeriodTests
         load.Release();
     }
 
+    // Apart from every other test: the unobserved-exception event is process-wide, so another test's exception would fail this one.
     [Test]
+    [NotInParallel]
     [Arguments(false)]
     [Arguments(true)]
     public async Task A_body_let_go_that_ends_later_changes_nothing_and_raises_nothing(bool throws)

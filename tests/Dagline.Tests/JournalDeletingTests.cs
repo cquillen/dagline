@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
@@ -29,16 +30,16 @@ public class JournalDeletingTests
         var load = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
-        var holder = new RecordingReporter();
-        var holding = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.New(temporary.Path), Reporters = [holder] });
-        await load.Started;
-        var id = (await holder.Source).Current.Journal!.Id;
+        var holding = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
+        holding.Pump();
+        var id = holding.Run.Current.Journal!.Id;
 
         var thrown = await Should.ThrowAsync<JournalInUseException>(() => Journals.DeleteAsync(temporary.Path, id));
 
         (thrown.Id, thrown.Directory).ShouldBe((id, temporary.Path));
         load.Release();
-        (await holding).Outcome.ShouldBe(RunOutcome.Complete);
+        holding.Pump();
+        holding.Finish(TimeSpan.Zero).Outcome.ShouldBe(RunOutcome.Complete);
         (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem().Ending.ShouldBe(JournalEnding.Complete);
     }
 

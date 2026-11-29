@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
@@ -12,10 +13,9 @@ public class JournalHoldingTests
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
         var graph = builder.Build();
-        var holder = new RecordingReporter();
-        var holding = Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path), Reporters = [holder] });
-        await load.Started;
-        var id = (await holder.Source).Current.Journal!.Id;
+        var holding = ScriptedRun.Start(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        holding.Pump();
+        var id = holding.Run.Current.Journal!.Id;
         var reporter = new RecordingReporter();
 
         var thrown = await Should.ThrowAsync<JournalInUseException>(() => Runner.RunAsync(
@@ -25,7 +25,8 @@ public class JournalHoldingTests
         reporter.Events.ShouldBeEmpty();
         (thrown.Id, thrown.Directory).ShouldBe((id, temporary.Path));
         load.Release();
-        await holding;
+        holding.Pump();
+        holding.Finish(TimeSpan.Zero);
     }
 
     [Test]
@@ -36,17 +37,17 @@ public class JournalHoldingTests
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
         var graph = builder.Build();
-        var holder = new RecordingReporter();
-        var holding = Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path), Reporters = [holder] });
-        await load.Started;
-        var id = (await holder.Source).Current.Journal!.Id;
+        var holding = ScriptedRun.Start(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        holding.Pump();
+        var id = holding.Run.Current.Journal!.Id;
 
         await Should.ThrowAsync<RunConfigurationException>(() => Runner.RunAsync(
             graph,
             new RunOptions { Journal = Journal.Continue(temporary.Path, id), MaxRunningTasks = 0 }));
 
         load.Release();
-        await holding;
+        holding.Pump();
+        holding.Finish(TimeSpan.Zero);
     }
 
     [Test]

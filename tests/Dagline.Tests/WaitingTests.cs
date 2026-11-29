@@ -303,7 +303,7 @@ public class WaitingTests
     }
 
     [Test]
-    public async Task A_waiting_task_keeps_its_slots_so_a_second_task_that_holds_the_limit_stays_ready()
+    public void A_waiting_task_keeps_its_slots_so_a_second_task_that_holds_the_limit_stays_ready()
     {
         var poll = new PausedBody();
         var builder = new GraphBuilder();
@@ -317,14 +317,14 @@ public class WaitingTests
         var otherTask = builder.Task("other", _ => Task.CompletedTask).Limit("external");
         var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(
+        var run = ScriptedRun.Start(
             builder.Build(),
             new RunOptions { Journal = Journal.None, Reporters = [reporter], Limits = new Dictionary<string, int> { ["external"] = 1 } });
-        var source = await reporter.Source;
-        await poll.Started;
-        var waiting = source.Current;
+        run.Pump();
+        var waiting = reporter.Events[0].ShouldBeOfType<RunStarted>().Source.Current;
         poll.Release();
-        await run;
+        run.Pump();
+        run.Finish(TimeSpan.Zero);
 
         waiting[otherTask.Path].Status.ShouldBe(NodeStatus.Ready);
         (waiting.Limits["external"].Size, waiting.Limits["external"].InUse).ShouldBe((1, 1));

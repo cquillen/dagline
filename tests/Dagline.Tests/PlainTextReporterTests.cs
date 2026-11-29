@@ -343,7 +343,7 @@ public class PlainTextReporterTests
     [Arguments("01:00:00", "1h0m")]
     [Arguments("02:14:59", "2h14m")]
     [Arguments("1.02:03:00", "26h3m")]
-    public async Task A_duration_is_seconds_under_a_minute_minutes_under_an_hour_and_hours_from_there_rounded_down(
+    public void A_duration_is_seconds_under_a_minute_minutes_under_an_hour_and_hours_from_there_rounded_down(
         string ran,
         string printed)
     {
@@ -353,12 +353,15 @@ public class PlainTextReporterTests
         var builder = new GraphBuilder();
         builder.Task("prepare", prepare.Body);
 
-        var run = Runner.RunAsync(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)));
-        await prepare.Started;
+        var run = ScriptedRun.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)));
+        run.Pump();
         clock.Advance(TimeSpan.Parse(ran, CultureInfo.InvariantCulture));
         prepare.Release();
-        await run;
+        run.Pump();
+        run.Finish(TimeSpan.Zero);
 
+        // The run is scripted, so the progress line of task counts is the same every time: there is one once a minute has passed.
+        // It is left out only to keep this test on the wording of a duration, and hides no race.
         var lines = Lines(writer).Where(line => !line.Contains(" tasks: ", StringComparison.Ordinal)).ToArray();
         lines[2].ShouldEndWith($" succeeded prepare in {printed}");
         lines[3].ShouldEndWith($" run ended: complete in {printed}");
