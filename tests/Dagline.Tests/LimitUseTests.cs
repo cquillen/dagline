@@ -19,7 +19,6 @@ public class LimitUseTests
         builder.Task("export", export.Body).Limit("files");
         builder.Task("publish", publish.Body);
         builder.Group("shard-2").Limit("network");
-        var reporter = new RecordingReporter();
 
         var run = ScriptedRun.Start(
             builder.Build(),
@@ -28,7 +27,6 @@ public class LimitUseTests
                 Journal = Journal.None,
                 MaxRunningTasks = 3,
                 Limits = new Dictionary<string, int> { ["network"] = 5, ["files"] = 2, ["database"] = 1, ["queue"] = 9 },
-                Reporters = [reporter],
             });
         run.Pump();
         (firstLoad.Started.IsCompleted, secondLoad.Started.IsCompleted, export.Started.IsCompleted, publish.Started.IsCompleted).ShouldBe((true, false, true, true));

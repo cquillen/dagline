@@ -20,7 +20,6 @@ public class HeldTaskOrderTests
         builder.Task("export", export.Body).Limit("files");
         var merge = builder.Task("merge", _ => Task.CompletedTask).Limit("database").Limit("files");
         builder.Task("load-2", secondLoad.Body).Limit("database");
-        var reporter = new RecordingReporter();
 
         var run = ScriptedRun.Start(
             builder.Build(),
@@ -28,7 +27,6 @@ public class HeldTaskOrderTests
             {
                 Journal = Journal.None,
                 Limits = new Dictionary<string, int> { ["database"] = 1, ["files"] = 1 },
-                Reporters = [reporter],
             });
         run.Pump();
         (firstLoad.Started.IsCompleted, export.Started.IsCompleted, secondLoad.Started.IsCompleted).ShouldBe((true, true, false));
@@ -66,7 +64,6 @@ public class HeldTaskOrderTests
         builder.Task("report-2", secondReport.Body).Requires(load);
         builder.Task("load-3", thirdLoad.Body).Limit("database");
         builder.Task("load-4", _ => Task.CompletedTask).Limit("database");
-        var reporter = new RecordingReporter();
 
         var run = ScriptedRun.Start(
             builder.Build(),
@@ -75,7 +72,6 @@ public class HeldTaskOrderTests
                 Journal = Journal.None,
                 MaxRunningTasks = 3,
                 Limits = new Dictionary<string, int> { ["database"] = 2 },
-                Reporters = [reporter],
             });
         run.Pump();
         (firstLoad.Started.IsCompleted, secondLoad.Started.IsCompleted, thirdLoad.Started.IsCompleted).ShouldBe((true, true, false));
