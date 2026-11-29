@@ -19,6 +19,12 @@ namespace Dagline;
 /// when it changes what a later run reads.
 /// </para>
 /// <para>
+/// Every name in the file is written down, never derived from C#: each kind's discriminator here, each member's
+/// <see cref="JsonPropertyNameAttribute"/> on its record, and each stored value of <see cref="NodeStatus"/>,
+/// <see cref="FailureKind"/> and <see cref="RunOutcome"/> in <see cref="JournalJson"/>'s converters. So renaming a C# record,
+/// parameter or enum member never changes the file, and a new member or value is given its explicit name when it is added.
+/// </para>
+/// <para>
 /// Progress, waiting, pending, ready and the status of a group are never recorded.
 /// </para>
 /// </remarks>
@@ -38,7 +44,11 @@ internal abstract record JournalEntry;
 /// <param name="Id">The journal's id, as <see cref="JournalId"/> makes it.</param>
 /// <param name="Created">When the journal was created, on the clock of its first run.</param>
 /// <param name="Description">The description given at creation, or <see langword="null"/> for none.</param>
-internal sealed record HeaderEntry(int Version, string Id, DateTimeOffset Created, string? Description = null) : JournalEntry;
+internal sealed record HeaderEntry(
+    [property: JsonPropertyName("version")] int Version,
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("created")] DateTimeOffset Created,
+    [property: JsonPropertyName("description")] string? Description = null) : JournalEntry;
 
 /// <summary>A run of the journal started.</summary>
 /// <param name="Time">When the run started.</param>
@@ -49,13 +59,13 @@ internal sealed record HeaderEntry(int Version, string Id, DateTimeOffset Create
 /// <param name="PathsNotInGraph">How many paths the journal held that are not a task of the run's graph.</param>
 /// <param name="PathsNotInGraphUnsucceeded">How many of those had no success on record, or one that was set aside.</param>
 internal sealed record RunStartedEntry(
-    DateTimeOffset Time,
-    string User,
-    string Machine,
-    int Cap,
-    IReadOnlyDictionary<string, int> Limits,
-    int PathsNotInGraph,
-    int PathsNotInGraphUnsucceeded) : JournalEntry;
+    [property: JsonPropertyName("time")] DateTimeOffset Time,
+    [property: JsonPropertyName("user")] string User,
+    [property: JsonPropertyName("machine")] string Machine,
+    [property: JsonPropertyName("cap")] int Cap,
+    [property: JsonPropertyName("limits")] IReadOnlyDictionary<string, int> Limits,
+    [property: JsonPropertyName("pathsNotInGraph")] int PathsNotInGraph,
+    [property: JsonPropertyName("pathsNotInGraphUnsucceeded")] int PathsNotInGraphUnsucceeded) : JournalEntry;
 
 /// <summary>
 /// A run set aside the earlier success of a task that is <em>after</em> something which was not an earlier success in that run.
@@ -63,12 +73,16 @@ internal sealed record RunStartedEntry(
 /// </summary>
 /// <param name="Path">The path of the task.</param>
 /// <param name="Time">When the run that set it aside started.</param>
-internal sealed record SetAsideEntry(string Path, DateTimeOffset Time) : JournalEntry;
+internal sealed record SetAsideEntry(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("time")] DateTimeOffset Time) : JournalEntry;
 
 /// <summary>A task started running.</summary>
 /// <param name="Path">The path of the task.</param>
 /// <param name="Time">When it started.</param>
-internal sealed record TaskStartedEntry(string Path, DateTimeOffset Time) : JournalEntry;
+internal sealed record TaskStartedEntry(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("time")] DateTimeOffset Time) : JournalEntry;
 
 /// <summary>A task settled, with its whole outcome.</summary>
 /// <param name="Path">The path of the task.</param>
@@ -82,16 +96,16 @@ internal sealed record TaskStartedEntry(string Path, DateTimeOffset Time) : Jour
 /// <param name="Failure">Why it failed, for a failed task.</param>
 /// <param name="BlockedBy">The path of the failed task that blocked it, for a blocked task.</param>
 internal sealed record TaskSettledEntry(
-    string Path,
-    DateTimeOffset Time,
-    NodeStatus Status,
-    IReadOnlyList<string> Detail,
-    int DetailOmitted,
-    IReadOnlyList<string> Warnings,
-    int WarningsOmitted,
-    string? Message = null,
-    FailureKind? Failure = null,
-    string? BlockedBy = null) : JournalEntry
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("time")] DateTimeOffset Time,
+    [property: JsonPropertyName("status")] NodeStatus Status,
+    [property: JsonPropertyName("detail")] IReadOnlyList<string> Detail,
+    [property: JsonPropertyName("detailOmitted")] int DetailOmitted,
+    [property: JsonPropertyName("warnings")] IReadOnlyList<string> Warnings,
+    [property: JsonPropertyName("warningsOmitted")] int WarningsOmitted,
+    [property: JsonPropertyName("message")] string? Message = null,
+    [property: JsonPropertyName("failure")] FailureKind? Failure = null,
+    [property: JsonPropertyName("blockedBy")] string? BlockedBy = null) : JournalEntry
 {
     /// <summary>The entry for a task that has just settled, as its snapshot shows it.</summary>
     public static TaskSettledEntry Of(NodeSnapshot settled, DateTimeOffset time)
@@ -111,7 +125,9 @@ internal sealed record TaskSettledEntry(
 /// <summary>A run of the journal ended with a run outcome.</summary>
 /// <param name="Time">When the run ended.</param>
 /// <param name="Outcome">How it ended.</param>
-internal sealed record RunEndedEntry(DateTimeOffset Time, RunOutcome Outcome) : JournalEntry
+internal sealed record RunEndedEntry(
+    [property: JsonPropertyName("time")] DateTimeOffset Time,
+    [property: JsonPropertyName("outcome")] RunOutcome Outcome) : JournalEntry
 {
     /// <summary>
     /// Whether <see cref="Outcome"/> is one a run records at its end: complete, incomplete or stopped. An unrecorded run never
@@ -127,9 +143,14 @@ internal sealed record RunEndedEntry(DateTimeOffset Time, RunOutcome Outcome) : 
 /// <param name="Path">The path of the task.</param>
 /// <param name="Time">When it saved it.</param>
 /// <param name="Text">The checkpoint, never empty: saving an empty text is clearing.</param>
-internal sealed record CheckpointSavedEntry(string Path, DateTimeOffset Time, string Text) : JournalEntry;
+internal sealed record CheckpointSavedEntry(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("time")] DateTimeOffset Time,
+    [property: JsonPropertyName("text")] string Text) : JournalEntry;
 
 /// <summary>A running task cleared the checkpoint it had.</summary>
 /// <param name="Path">The path of the task.</param>
 /// <param name="Time">When it cleared it.</param>
-internal sealed record CheckpointClearedEntry(string Path, DateTimeOffset Time) : JournalEntry;
+internal sealed record CheckpointClearedEntry(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("time")] DateTimeOffset Time) : JournalEntry;
