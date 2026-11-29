@@ -181,11 +181,15 @@ public class JournalTests
         endFields.ShouldBe(["entry", .. DeclaredFields("runEnded")], ignoreOrder: true);
     }
 
-    /// <summary>The names an entry of the kind the journal names <paramref name="entry"/> declares for its line, as its record pins them.</summary>
+    /// <summary>
+    /// The names an entry of the kind the journal names <paramref name="entry"/> declares for its line: those its record pins on the
+    /// properties its constructor takes, so a computed property is never one, whatever it is given.
+    /// </summary>
     private static IEnumerable<string> DeclaredFields(string entry)
-        => typeof(JournalEntry).GetCustomAttributes(typeof(JsonDerivedTypeAttribute), inherit: false).Cast<JsonDerivedTypeAttribute>()
-            .Single(derived => (string?)derived.TypeDiscriminator == entry).DerivedType
-            .GetProperties()
-            .Select(property => property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name)
-            .OfType<string>();
+    {
+        var type = typeof(JournalEntry).GetCustomAttributes<JsonDerivedTypeAttribute>()
+            .Single(derived => (string?)derived.TypeDiscriminator == entry).DerivedType;
+        return type.GetConstructors().Single().GetParameters()
+            .Select(parameter => type.GetProperty(parameter.Name!)!.GetCustomAttribute<JsonPropertyNameAttribute>()!.Name);
+    }
 }
