@@ -283,7 +283,7 @@ The wait ends in one of two ways:
 
 Nothing else ends it: cancelling the token again and requesting a drain change nothing. A clock that refuses to make the grace period's timer, as `InstantClock` from `Dagline.Testing` does once it is past its guard, makes the grace period run out at once, and a timer that throws as the run disposes it is let go of all the same, so the run still returns its result. An operator who cannot wait kills the process, which the journal survives.
 
-When the grace period runs out, the run publishes a <xref:Dagline.GraceEnded> event. Then each task still running is recorded as **cancelled**, in declaration order, with the message `still running when the run stopped waiting`, and the run **lets go** of it: the run's result completes while that body may still be running, and nothing the body does afterwards changes anything. [Writing tasks](writing-tasks.md#a-task-the-run-has-let-go-of) says what such a task sees. A task that ignores cancellation therefore cannot hang your process.
+When the grace period runs out, the run publishes a <xref:Dagline.GraceEnded> event. Then each task still running is recorded as **cancelled**, in declaration order, with the message `still running when the grace period ended`, and the run **lets go** of it: the run's result completes while that body may still be running, and nothing the body does afterwards changes anything. [Writing tasks](writing-tasks.md#a-task-the-run-has-let-go-of) says what such a task sees. A task that ignores cancellation therefore cannot hang your process.
 
 Both extremes are a setting:
 
@@ -404,6 +404,6 @@ A run on a journal then holds, opens and reads it, also before anything has happ
 
 The first three carry the journal's `Id` and `Directory`; for a directory that cannot be created, `JournalAccessException.Id` is null. Each message names the file or directory and says what could not be done with it. See [Journals](journals.md#when-a-journal-cannot-be-used) for what each means for the operator.
 
-`RunConfigurationException` and the journal exceptions derive from <xref:Dagline.DaglineException>, the base of every exception that Dagline itself throws.
+`RunConfigurationException` and the journal exceptions derive from <xref:Dagline.DaglineException>, the base of every exception for a failure Dagline detects. A mistake in a call throws the standard .NET exception for it instead, such as `ArgumentException` or `InvalidOperationException`, and `ReportedFailureException` is a task's own signal, which the run catches.
 
 A graph that cannot run never reaches `RunAsync`. `Build` refuses it with a <xref:Dagline.GraphException>, which has the same base: see [Build errors](defining-a-graph.md#build-errors).

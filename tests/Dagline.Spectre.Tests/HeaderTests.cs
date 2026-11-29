@@ -153,4 +153,51 @@ public class HeaderTests
         seconds.ShouldEndWith("  0%  elapsed 45s");
         minutes.ShouldEndWith("  0%  elapsed 20m 45s");
     }
+
+    [Test]
+    public async Task Once_a_drain_is_applied_the_header_no_longer_calls_the_ready_tasks_held_but_still_counts_them()
+    {
+        var a = new PausedBody();
+        var builder = new GraphBuilder();
+        builder.Task("a", a.Body);
+        builder.Task("b", _ => Task.CompletedTask);
+        builder.Task("c", _ => Task.CompletedTask);
+        var options = new RunOptions { Journal = Journal.None, MaxRunningTasks = 1 };
+
+        await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24, options);
+        await a.Started;
+        var before = display.NextFrame();
+        display.Drain();
+        display.Handled("drain requested");
+        var draining = display.NextFrame();
+        a.Release();
+        display.Finish();
+
+        before[2].ShouldBe("● 1  ○ 2                                                 cap 1/1 · 2 ready, held");
+        draining[2].ShouldBe("● 1  ○ 2                                                                 cap 1/1");
+    }
+
+    [Test]
+    public async Task Once_a_stop_is_applied_the_header_no_longer_calls_the_ready_tasks_held_but_still_counts_them()
+    {
+        var a = new PausedBody();
+        using var stop = new CancellationTokenSource();
+        var builder = new GraphBuilder();
+        builder.Task("a", a.Body);
+        builder.Task("b", _ => Task.CompletedTask);
+        builder.Task("c", _ => Task.CompletedTask);
+        var options = new RunOptions { Journal = Journal.None, MaxRunningTasks = 1 };
+
+        await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24, options, stop: stop.Token);
+        await a.Started;
+        var before = display.NextFrame();
+        await stop.CancelAsync();
+        display.Handled("stop requested");
+        var stopping = display.NextFrame();
+        a.Release();
+        display.Finish();
+
+        before[2].ShouldBe("● 1  ○ 2                                                 cap 1/1 · 2 ready, held");
+        stopping[2].ShouldBe("● 1  ○ 2                                                                 cap 1/1");
+    }
 }

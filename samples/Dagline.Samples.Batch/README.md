@@ -32,8 +32,8 @@ A run without `--fault` is the operator having fixed things. Before each run the
 | Code | Meaning |
 | ---- | ------- |
 | 0 | Every task succeeded. |
-| 1 | The run ended with a task that did not succeed. |
-| 2 | The run was stopped. |
+| 1 | The run went as far as it could, neither drained nor stopped, and a task failed or was blocked. |
+| 2 | The run was drained or stopped, and a task had not succeeded. |
 | 3 | A journal write failed, so the journal is missing some of the run. The display's summary gives the error. |
 | 64 | A bad option, a graph that fails to build, options the run refuses, or a journal that is in use or cannot be opened. The message is on standard error. |
 
@@ -60,13 +60,13 @@ The first run starts a new journal. `shard-1/tenant-1-001/validate` fails with i
 
 The second run says `Continuing journal ...`. Every validation that passed is an earlier success, the failed one runs again and passes, the jobs run, and the earlier success of `report` is set aside, so it runs again and says `10 of 10 job tasks succeeded`. It exits with 0.
 
-### 3. Ctrl+C during the jobs, then again
+### 3. Ctrl+C twice during the jobs, then run again
 
 ```shell
 dotnet run --project samples/Dagline.Samples.Batch -- --tenants 10 --dir batch-data/ctrl-c
 ```
 
-The directory of its own keeps the earlier walk-throughs' journals out of the way, so the run starts a new journal. Wait until jobs show in the waiting pane, then press Ctrl+C once. The display shows the stop, the waiting job tasks are cancelled, and the run exits with 2. The fake jobs keep running in the scheduler's files. Run the same command again. It continues the journal, the validations are earlier successes, and the cancelled job tasks wait on the same job ids as before instead of triggering new jobs; one that finished while the app was down succeeds at its first check. The scheduler refuses a second trigger of a job, so exit code 0 here means every job task re-attached.
+The directory of its own keeps the earlier walk-throughs' journals out of the way, so the run starts a new journal. Wait until jobs show in the waiting pane, then press Ctrl+C once. That drains the run: the banner says it is draining, no job task that has not started starts, and the waiting job tasks carry on waiting. Press Ctrl+C again before they finish. That stops the run: the banner says it is stopping, the waiting job tasks are cancelled, and the run exits with 2. A SIGTERM stops the run at once, drained or not. The fake jobs keep running in the scheduler's files. Run the same command again. It continues the journal, the validations are earlier successes, and the cancelled job tasks wait on the same job ids as before instead of triggering new jobs; one that finished while the app was down succeeds at its first check. The scheduler refuses a second trigger of a job, so exit code 0 here means every job task re-attached.
 
 ### 4. Two operators on different shards
 

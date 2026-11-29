@@ -112,7 +112,7 @@ public class InstantClockRunTests
         result.Outcome.ShouldBe(RunOutcome.Stopped);
         result.ReporterErrors.ShouldBeEmpty();
         result.Snapshot[stubborn.Path].Status.ShouldBe(NodeStatus.Cancelled);
-        result.Snapshot[stubborn.Path].Message.ShouldBe("still running when the run stopped waiting");
+        result.Snapshot[stubborn.Path].Message.ShouldBe("still running when the grace period ended");
         recorder.Events.Where(e => e is StopRequested or GraceEnded).Select(e => e.GetType())
             .ShouldBe([typeof(StopRequested), typeof(GraceEnded)]);
     }

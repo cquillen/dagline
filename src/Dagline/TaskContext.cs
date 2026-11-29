@@ -38,9 +38,9 @@ namespace Dagline;
 /// believes a checkpoint was kept when it was not. A body sees this only when it leaves work running after it has ended.
 /// </para>
 /// <para>
-/// The same holds for a task the run has <em>let go of</em>: one still running when the run stopped waiting for it after a stop
+/// The same holds for a task the run has <em>let go of</em>: one still running when the grace period ended after a stop
 /// (<see cref="RunOptions.GracePeriod"/>). The run records it as <see cref="NodeStatus.Cancelled"/> with the message
-/// <c>still running when the run stopped waiting</c>, in place of any message it set, and keeps its warnings, detail lines and
+/// <c>still running when the grace period ended</c>, in place of any message it set, and keeps its warnings, detail lines and
 /// frozen progress. Its body may still be running, and nothing it does changes the run: the reporting members do nothing
 /// and do not throw, <see cref="BeginWaiting"/> returns a scope that does nothing, and disposing a scope does nothing.
 /// A save or a clearing of the checkpoint throws <see cref="InvalidOperationException"/>, as on a task that has settled.
