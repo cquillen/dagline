@@ -18,7 +18,7 @@
     "content": [
       {
         "files": ["**/*.{md,yml}"],
-        "exclude": ["_site/**", "agents/**", "adr/**"]
+        "exclude": ["_site/**", "agents/**", "adr/**", "reviews/**"]
       },
       {
         "files": ["GLOSSARY.md"],
