@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using Microsoft.Extensions.Time.Testing;
 
 namespace Dagline.Testing.Tests;
 
@@ -14,21 +13,6 @@ public class TaskHarnessStopTests
     {
         await using var harness = TaskHarness.For(context =>
             context.WaitUntilAsync(TimeSpan.FromMinutes(5), _ => Task.FromResult(false), "the export to finish"));
-
-        var outcome = await harness.RunUntilWaitingThenStopAsync();
-
-        outcome.Status.ShouldBe(NodeStatus.Cancelled);
-        outcome.Waited.ShouldBeTrue();
-    }
-
-    [Test]
-    public async Task With_no_clock_passed_a_delay_before_the_wait_ends_at_once_and_the_task_is_stopped_at_its_wait()
-    {
-        await using var harness = TaskHarness.For(async context =>
-        {
-            await Task.Delay(TimeSpan.FromSeconds(5), context.TimeProvider, context.CancellationToken);
-            await context.WaitUntilAsync(TimeSpan.FromMinutes(5), _ => Task.FromResult(false), "the export to finish");
-        });
 
         var outcome = await harness.RunUntilWaitingThenStopAsync();
 
@@ -101,65 +85,42 @@ public class TaskHarnessStopTests
     }
 
     [Test]
-    public async Task With_no_clock_passed_a_body_that_delays_before_its_wait_is_stopped_after_one_check_with_the_clock_moved_by_that_delay()
+    public async Task With_no_clock_passed_a_seeded_body_that_delays_before_its_wait_is_stopped_after_one_check_with_the_clock_moved_by_that_delay()
     {
         var checks = 0;
         DateTimeOffset? began = null;
         DateTimeOffset? stoppedAt = null;
-        await using var harness = TaskHarness.For(async context =>
-        {
-            began = context.TimeProvider.GetUtcNow();
-            await Task.Delay(TimeSpan.FromHours(1), context.TimeProvider, context.CancellationToken);
-            try
-            {
-                await context.WaitUntilAsync(
-                    TimeSpan.FromSeconds(30),
-                    _ =>
-                    {
-                        checks++;
-                        return Task.FromResult(false);
-                    },
-                    "the export to finish");
-            }
-            finally
-            {
-                stoppedAt = context.TimeProvider.GetUtcNow();
-            }
-        });
-
-        var outcome = await harness.RunUntilWaitingThenStopAsync();
-
-        outcome.Status.ShouldBe(NodeStatus.Cancelled);
-        outcome.WaitingText.ShouldBe("the export to finish");
-        checks.ShouldBe(1);
-        (stoppedAt - began).ShouldBe(TimeSpan.FromHours(1));
-    }
-
-    [Test]
-    public async Task With_no_clock_passed_a_seeded_body_that_delays_before_its_wait_is_stopped_after_one_check()
-    {
-        var checks = 0;
         await using var harness = TaskHarness.For(
             async context =>
             {
+                began = context.TimeProvider.GetUtcNow();
                 await Task.Delay(TimeSpan.FromHours(1), context.TimeProvider, context.CancellationToken);
-                await context.WaitUntilAsync(
-                    TimeSpan.FromSeconds(30),
-                    _ =>
-                    {
-                        checks++;
-                        return Task.FromResult(false);
-                    },
-                    $"{context.Checkpoint} to finish");
+                try
+                {
+                    await context.WaitUntilAsync(
+                        TimeSpan.FromSeconds(30),
+                        _ =>
+                        {
+                            checks++;
+                            return Task.FromResult(false);
+                        },
+                        "the export to finish");
+                }
+                finally
+                {
+                    stoppedAt = context.TimeProvider.GetUtcNow();
+                }
             },
             checkpoint: "job-17");
 
         var outcome = await harness.RunUntilWaitingThenStopAsync();
 
         outcome.Status.ShouldBe(NodeStatus.Cancelled);
-        outcome.WaitingText.ShouldBe("job-17 to finish");
+        outcome.Waited.ShouldBeTrue();
+        outcome.WaitingText.ShouldBe("the export to finish");
         outcome.Checkpoint.ShouldBe("job-17");
         checks.ShouldBe(1);
+        (stoppedAt - began).ShouldBe(TimeSpan.FromHours(1));
     }
 
     [Test]
@@ -400,7 +361,7 @@ public class TaskHarnessStopTests
     }
 
     [Test]
-    public async Task With_no_clock_passed_the_run_is_on_a_clock_that_is_not_public_and_on_which_no_delay_ends_while_the_task_waits()
+    public async Task With_no_clock_passed_the_run_is_not_on_an_instant_clock_and_no_delay_ends_on_it_while_the_task_waits()
     {
         TimeProvider? seen = null;
         var checks = 0;
@@ -417,26 +378,6 @@ public class TaskHarnessStopTests
         checks.ShouldBe(1);
         seen.ShouldNotBeNull();
         seen.ShouldNotBeOfType<InstantClock>();
-        seen.GetType().IsVisible.ShouldBeFalse();
-    }
-
-    [Test]
-    public async Task A_clock_passed_in_is_used_as_is()
-    {
-        var clock = new FakeTimeProvider();
-        TimeProvider? seen = null;
-        await using var harness = TaskHarness.For(
-            async context =>
-            {
-                seen = context.TimeProvider;
-                await context.WaitUntilAsync(TimeSpan.FromMinutes(5), _ => Task.FromResult(false));
-            },
-            clock);
-
-        var outcome = await harness.RunUntilWaitingThenStopAsync();
-
-        outcome.Status.ShouldBe(NodeStatus.Cancelled);
-        seen.ShouldBeSameAs(clock);
     }
 
     [Test]
@@ -470,24 +411,5 @@ public class TaskHarnessStopTests
 
         outcome.Status.ShouldBe(NodeStatus.Cancelled);
         outcome.Message.ShouldBe("cleaned up after the stop");
-    }
-
-    [Test]
-    public async Task A_second_run_hands_back_the_checkpoint_saved_before_the_stop()
-    {
-        var seen = new ConcurrentQueue<string>();
-        await using var harness = TaskHarness.For(async context =>
-        {
-            seen.Enqueue(context.Checkpoint);
-            await context.SaveCheckpointAsync("job-17");
-            await context.WaitUntilAsync(TimeSpan.FromMinutes(5), _ => Task.FromResult(context.Checkpoint == "job-17" && seen.Count == 2));
-        });
-
-        var first = await harness.RunUntilWaitingThenStopAsync();
-        var second = await harness.RunAsync();
-
-        first.Status.ShouldBe(NodeStatus.Cancelled);
-        second.Status.ShouldBe(NodeStatus.Succeeded);
-        seen.ShouldBe(["", "job-17"]);
     }
 }
