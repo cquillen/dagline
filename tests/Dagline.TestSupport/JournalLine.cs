@@ -42,6 +42,17 @@ internal readonly record struct JournalLine(string Kind, string? Path)
         return new JournalLine(root.GetProperty("entry").GetString()!, path);
     }
 
+    /// <summary>
+    /// The names of the members of one whole line of a journal, without its line feed, in the order the line holds them, the
+    /// <c>entry</c> that names its kind included.
+    /// </summary>
+    /// <exception cref="JsonException">The line is not a JSON object.</exception>
+    public static IReadOnlyList<string> FieldsOf(string line)
+    {
+        using var entry = JsonDocument.Parse(line);
+        return [.. entry.RootElement.EnumerateObject().Select(member => member.Name)];
+    }
+
     /// <summary>The header line <paramref name="headerLine"/> with its description set to <paramref name="description"/>.</summary>
     /// <exception cref="JsonException">The line is not a JSON object.</exception>
     public static string WithDescription(string headerLine, string description)

@@ -1,4 +1,5 @@
-using System.Text.Json;
+using System.Reflection;
+using System.Text.Json.Serialization;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
 
@@ -150,22 +151,41 @@ public class JournalTests
     }
 
     [Test]
-    public async Task The_end_line_a_run_writes_holds_only_the_fields_its_entry_declares()
+    public async Task Every_line_a_run_writes_holds_only_the_fields_its_entry_declares_and_the_end_line_holds_them_all()
     {
         // A field that is written but never read survives every round trip, so only the raw line a run wrote can show it.
         using var temporary = new TemporaryDirectory();
         var builder = new GraphBuilder();
-        builder.Task("load", _ => Task.CompletedTask);
+        builder.Task("load", async context =>
+        {
+            await context.SaveCheckpointAsync("page 3");
+            await context.ClearCheckpointAsync();
+        });
+        var check = builder.Task("check", context => throw context.Fail("the totals differ"));
+        builder.Task("publish", _ => Task.CompletedTask).Requires(check);
 
-        var result = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
+        var result = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path, "nightly") });
 
-        var lines = await File.ReadAllLinesAsync(Path.Combine(temporary.Path, $"{result.Snapshot.Journal!.Id}.journal"));
-        using var end = JsonDocument.Parse(lines[^1]);
-        var fields = end.RootElement.EnumerateObject().Select(field => field.Name).ToList();
-        var declared = typeof(RunEndedEntry).GetConstructors().Single().GetParameters()
-            .Select(parameter => JsonNamingPolicy.CamelCase.ConvertName(parameter.Name!));
-        fields.ShouldNotContain("isOneARunRecords");
-        fields.ShouldBe(["entry", .. declared], ignoreOrder: true);
-        end.RootElement.GetProperty("entry").GetString().ShouldBe("runEnded");
+        var lines = JournalEntries.Fields(Path.Combine(temporary.Path, $"{result.Snapshot.Journal!.Id}.journal"));
+        lines.Select(line => line.Entry).Distinct().ShouldBe(
+            ["header", "runStarted", "taskStarted", "checkpointSaved", "checkpointCleared", "taskSettled", "runEnded"],
+            ignoreOrder: true);
+        foreach (var (entry, fields) in lines)
+        {
+            fields.ShouldBeSubsetOf(["entry", .. DeclaredFields(entry)], $"a {entry} line");
+        }
+
+        var (endEntry, endFields) = lines[^1];
+        endEntry.ShouldBe("runEnded");
+        endFields.ShouldNotContain("isOneARunRecords");
+        endFields.ShouldBe(["entry", .. DeclaredFields("runEnded")], ignoreOrder: true);
     }
+
+    /// <summary>The names an entry of the kind the journal names <paramref name="entry"/> declares for its line, as its record pins them.</summary>
+    private static IEnumerable<string> DeclaredFields(string entry)
+        => typeof(JournalEntry).GetCustomAttributes(typeof(JsonDerivedTypeAttribute), inherit: false).Cast<JsonDerivedTypeAttribute>()
+            .Single(derived => (string?)derived.TypeDiscriminator == entry).DerivedType
+            .GetProperties()
+            .Select(property => property.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name)
+            .OfType<string>();
 }
