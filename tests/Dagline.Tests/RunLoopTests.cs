@@ -1,6 +1,7 @@
 using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
+using static Dagline.Tests.TestGraphs;
 
 namespace Dagline.Tests;
 
@@ -30,7 +31,7 @@ public class RunLoopTests
     {
         var reporter = new RecordingReporter();
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
-        var run = ScriptedRun.Start(Chain(), new RunOptions { Journal = Journal.None, Reporters = [reporter], TimeProvider = clock });
+        var run = ScriptedRun.Start(Chain(Succeeds, Yields, Succeeds), new RunOptions { Journal = Journal.None, Reporters = [reporter], TimeProvider = clock });
 
         var result = run.Finish(TimeSpan.Zero);
 
@@ -71,7 +72,7 @@ public class RunLoopTests
     {
         var reporter = new RecordingReporter();
         var clock = new CountingClock();
-        var run = ScriptedRun.Start(Chain(), new RunOptions { Journal = Journal.None, Reporters = [reporter], TimeProvider = clock });
+        var run = ScriptedRun.Start(Chain(Succeeds, Yields, Succeeds), new RunOptions { Journal = Journal.None, Reporters = [reporter], TimeProvider = clock });
 
         run.Finish(TimeSpan.Zero);
 
@@ -142,7 +143,7 @@ public class RunLoopTests
     {
         var reporter = new RecordingReporter();
 
-        var result = await Runner.RunAsync(Chain(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        var result = await Runner.RunAsync(Chain(Succeeds, Yields, Succeeds), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         reporter.Lines.ShouldBe(_chainLines);
@@ -155,7 +156,7 @@ public class RunLoopTests
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
         var scripted = new RecordingReporter();
         var onThePool = new RecordingReporter();
-        var graph = Chain();
+        var graph = Chain(Succeeds, Yields, Succeeds);
 
         ScriptedRun.Start(graph, new RunOptions { Journal = Journal.None, Reporters = [scripted], TimeProvider = clock }).Finish(TimeSpan.Zero);
         await Runner.RunAsync(graph, new RunOptions { Journal = Journal.None, Reporters = [onThePool], TimeProvider = clock });
@@ -172,7 +173,7 @@ public class RunLoopTests
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
         var onThePool = new RecordingReporter();
         var scripted = new RecordingReporter();
-        var graph = Chain();
+        var graph = Chain(Succeeds, Yields, Succeeds);
 
         await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(onThePoolDirectory.Path), Reporters = [onThePool], TimeProvider = clock });
         var result = ScriptedRun
@@ -271,7 +272,7 @@ public class RunLoopTests
     {
         using var directory = new TemporaryDirectory();
         var continuer = new ContinuingReporter(directory.Path);
-        var driver = ScriptedRun.Start(Chain(), new RunOptions { Journal = QuickJournal.New(directory.Path), Reporters = [continuer] });
+        var driver = ScriptedRun.Start(Chain(Succeeds, Yields, Succeeds), new RunOptions { Journal = QuickJournal.New(directory.Path), Reporters = [continuer] });
 
         var result = driver.Finish(TimeSpan.Zero);
 
@@ -306,7 +307,7 @@ public class RunLoopTests
     {
         using var temporary = new TemporaryDirectory();
         var clock = new CountingClock { FailAtRead = 3 };
-        var run = ScriptedRun.Start(Chain(), new RunOptions { Journal = QuickJournal.New(temporary.Path), TimeProvider = clock });
+        var run = ScriptedRun.Start(Chain(Succeeds, Yields, Succeeds), new RunOptions { Journal = QuickJournal.New(temporary.Path), TimeProvider = clock });
 
         run.Pump();
 
@@ -342,7 +343,7 @@ public class RunLoopTests
     {
         var clock = new CountingClock { TimersThrowWhenDisposed = true };
         var behind = RecordingReporter.HeldAt("run started");
-        var run = ScriptedRun.Start(Chain(), new RunOptions { Journal = Journal.None, Reporters = [behind], TimeProvider = clock });
+        var run = ScriptedRun.Start(Chain(Succeeds, Yields, Succeeds), new RunOptions { Journal = Journal.None, Reporters = [behind], TimeProvider = clock });
         run.Pump();
         behind.Lines.ShouldBe(["run started"]);
         clock.TimersMade.ShouldBe(1);
@@ -375,14 +376,7 @@ public class RunLoopTests
         Should.Throw<InvalidOperationException>(() => run.Finish(TimeSpan.Zero)).Message.ShouldBe(CountingClock.Failure);
     }
 
-    private static Graph Chain()
-    {
-        var builder = new GraphBuilder();
-        var prepare = builder.Task("prepare", _ => Task.CompletedTask);
-        var load = builder.Task("load", async _ => await Task.Yield()).Requires(prepare);
-        builder.Task("publish", _ => Task.CompletedTask).Requires(load);
-        return builder.Build();
-    }
+    private static async Task Yields(TaskContext context) => await Task.Yield();
 
     /// <summary>Each event with its time and everything its snapshot shows of the run and of each task, as one line.</summary>
     private static List<string> Described(RecordingReporter reporter)
@@ -415,7 +409,7 @@ public class RunLoopTests
             if (runEvent is RunEnded)
             {
                 var continued = ScriptedRun
-                    .Start(Chain(), new RunOptions { Journal = QuickJournal.Continue(directory, snapshot.Journal!.Id) }, cancellationToken)
+                    .Start(Chain(Succeeds, Yields, Succeeds), new RunOptions { Journal = QuickJournal.Continue(directory, snapshot.Journal!.Id) }, cancellationToken)
                     .Finish(TimeSpan.Zero);
                 ContinuedRun = continued.Snapshot.Journal!.Run;
             }

@@ -1,6 +1,7 @@
 using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
+using static Dagline.Tests.TestGraphs;
 
 namespace Dagline.Tests;
 
@@ -20,7 +21,7 @@ public class ReporterStopTests
         var slow = RecordingReporter.HeldAt("run started");
         var watching = new RecordingReporter();
         using var stop = new CancellationTokenSource();
-        var run = ScriptedRun.Start(Chain(), Options(clock, slow, watching), stop.Token);
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, slow, watching), stop.Token);
 
         run.Pump();
         watching.Lines[^1].ShouldBe("run ended: complete");
@@ -42,7 +43,7 @@ public class ReporterStopTests
         var stuck = RecordingReporter.HeldAt("prepare: ready -> running");
         var watching = new RecordingReporter();
         using var stop = new CancellationTokenSource();
-        var run = ScriptedRun.Start(Chain(), Options(clock, stuck, watching), stop.Token);
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, stuck, watching), stop.Token);
         run.Pump();
 
         await stop.CancelAsync();
@@ -118,14 +119,6 @@ public class ReporterStopTests
         slow.Lines.ShouldNotContain("stop requested");
         slow.Lines[^1].ShouldBe("run ended: complete");
         slow.Tokens.ShouldAllBe(token => !token.IsCancellationRequested);
-    }
-
-    private static Graph Chain()
-    {
-        var builder = new GraphBuilder();
-        var prepare = builder.Task("prepare", _ => Task.CompletedTask);
-        builder.Task("publish", _ => Task.CompletedTask).Requires(prepare);
-        return builder.Build();
     }
 
     private static RunOptions Options(FakeTimeProvider clock, params IReporter[] reporters)

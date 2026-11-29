@@ -1,6 +1,7 @@
 using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
+using static Dagline.Tests.TestGraphs;
 
 namespace Dagline.Tests;
 
@@ -20,7 +21,7 @@ public class ReporterWaitTests
         var clock = new FakeTimeProvider(_runStart);
         var busy = RecordingReporter.HeldAt("prepare: ready -> running");
         var watching = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(), Options(clock, busy, watching));
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, busy, watching));
 
         run.Pump();
         clock.Advance(_reporterWait - TimeSpan.FromTicks(1));
@@ -45,7 +46,7 @@ public class ReporterWaitTests
     {
         var clock = new FakeTimeProvider(_runStart);
         var busy = RecordingReporter.HeldAt("prepare: ready -> running");
-        var run = ScriptedRun.Start(Chain(), Options(clock, busy));
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, busy));
         run.Pump();
         clock.Advance(_reporterWait);
         var result = run.Finish(TimeSpan.Zero);
@@ -63,7 +64,7 @@ public class ReporterWaitTests
         var clock = new FakeTimeProvider(_runStart);
         var prepare = new PausedBody();
         var busy = RecordingReporter.HeldAt("run ended: complete");
-        var run = ScriptedRun.Start(Chain(prepare), Options(clock, busy));
+        var run = ScriptedRun.Start(Chain(prepare.Body, Succeeds), Options(clock, busy));
         run.Pump();
 
         clock.Advance(_reporterWait);
@@ -85,7 +86,7 @@ public class ReporterWaitTests
         var clock = new FakeTimeProvider(_runStart);
         var stuck = RecordingReporter.HeldAt("run ended: complete");
         var watching = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(), Options(clock, stuck, watching));
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, stuck, watching));
         run.Pump();
 
         clock.Advance(_reporterWait);
@@ -103,7 +104,7 @@ public class ReporterWaitTests
     {
         var clock = new FakeTimeProvider(_runStart);
         var unpumped = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(), Options(clock, unpumped));
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, unpumped));
         while (run.PumpLoop() + run.PumpBodies() > 0)
         {
         }
@@ -124,7 +125,7 @@ public class ReporterWaitTests
     {
         var clock = new FakeTimeProvider(_runStart);
         var slow = RecordingReporter.HeldAt("run ended: complete");
-        var run = ScriptedRun.Start(Chain(), Options(clock, slow));
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, slow));
         run.Pump();
 
         clock.Advance(_reporterWait);
@@ -143,7 +144,7 @@ public class ReporterWaitTests
         var failure = new InvalidOperationException("the reporter cannot write");
         var throwing = RecordingReporter.HeldAt("prepare: ready -> running");
         var watching = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(), Options(clock, throwing, watching));
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, throwing, watching));
         run.Pump();
 
         throwing.Throw(failure);
@@ -165,7 +166,7 @@ public class ReporterWaitTests
         var clock = new FakeTimeProvider(_runStart);
         var busy = RecordingReporter.HeldAt("prepare: ready -> running");
         var watching = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(), Options(clock, busy, watching));
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, busy, watching));
         run.Pump();
 
         clock.Advance(_reporterWait - TimeSpan.FromTicks(1));
@@ -183,7 +184,7 @@ public class ReporterWaitTests
         var clock = new FakeTimeProvider(_runStart);
         var stuck = RecordingReporter.HeldAt("run ended: complete");
         var finished = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(), Options(clock, finished, stuck));
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, finished, stuck));
         run.Pump();
 
         clock.Advance(_reporterWait);
@@ -200,7 +201,7 @@ public class ReporterWaitTests
         var clock = new FakeTimeProvider(_runStart);
         var busy = RecordingReporter.HeldAt("run ended: complete");
         using var stop = new CancellationTokenSource();
-        var run = ScriptedRun.Start(Chain(), Options(clock, busy), stop.Token);
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, busy), stop.Token);
         run.Pump();
 
         await stop.CancelAsync();
@@ -222,7 +223,7 @@ public class ReporterWaitTests
     {
         var clock = new FakeTimeProvider(_runStart);
         var slow = RecordingReporter.HeldAt("run ended: complete");
-        var run = ScriptedRun.Start(Chain(), Options(clock, slow) with { ReporterWait = Timeout.InfiniteTimeSpan });
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, slow) with { ReporterWait = Timeout.InfiniteTimeSpan });
         run.Pump();
 
         clock.Advance(TimeSpan.FromDays(400));
@@ -350,7 +351,7 @@ public class ReporterWaitTests
     {
         var clock = new FakeTimeProvider(_runStart);
         var unpumped = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(), Options(clock, unpumped) with { ReporterWait = TimeSpan.Zero });
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, unpumped) with { ReporterWait = TimeSpan.Zero });
 
         while (run.PumpLoop() + run.PumpBodies() > 0)
         {
@@ -365,14 +366,6 @@ public class ReporterWaitTests
     [Test]
     public void The_reporter_wait_is_30_seconds_by_default()
         => new RunOptions { Journal = Journal.None }.ReporterWait.ShouldBe(TimeSpan.FromSeconds(30));
-
-    private static Graph Chain(PausedBody? prepare = null)
-    {
-        var builder = new GraphBuilder();
-        var prepareTask = builder.Task("prepare", prepare is null ? _ => Task.CompletedTask : prepare.Body);
-        builder.Task("load", _ => Task.CompletedTask).Requires(prepareTask);
-        return builder.Build();
-    }
 
     private static RunOptions Options(FakeTimeProvider clock, params IReporter[] reporters)
         => new RunOptions { Journal = Journal.None, Reporters = reporters, TimeProvider = clock, ReporterWait = _reporterWait };
