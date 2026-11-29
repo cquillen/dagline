@@ -207,6 +207,7 @@ There is no exit code in the summary, so it never disagrees with the code your a
 - With `DisplayMode.Auto`, the default, it chooses the display when standard output is not redirected and the console accepts ANSI sequences, and the plain-text reporter otherwise. Standard input is not looked at, so piping input into your app keeps the display, and neither is whether the process looks like it runs in CI, nor the size of the terminal.
 - `DisplayMode.Force` always chooses the display, even on a console that is not a terminal.
 - `DisplayMode.Never` always chooses plain text, and nothing is drawn on the console.
+- A value that is not a `DisplayMode` makes the reporter throw as it handles `RunStarted`: the run drops it, and the error is on `RunResult.ReporterErrors`.
 
 The plain-text reporter is a <xref:Dagline.PlainTextReporter> on the writer you set as <xref:Dagline.Spectre.SpectreOptions.PlainText>, or on standard output as it is when the run starts, and prints the run as timestamped lines: see [the plain-text reporter](reporters.md#the-plain-text-reporter). The reporter never closes the writer. If the display is chosen and drawing fails, the rest of the run goes to the same writer as plain text, after one line saying so.
 

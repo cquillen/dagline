@@ -51,6 +51,7 @@ Every change in this release that can break code written against 0.1.0, or a tes
 - The Spectre `STOPPING` banner no longer offers a Ctrl+C, since no key ends the grace period.
 - The plain-text reporter's line for a grace end reads `grace period over: letting go of <n> tasks still running`, in place of `stopped waiting: grace period over, <n> tasks still running`.
 - A task the run lets go of when the grace period ends has the message `still running when the grace period ended`, in place of `still running when the run stopped waiting`, and both reporters show it verbatim. A journal that already holds the old message is read as before: the message is free text.
+- `SpectreReporter.Create` given a `SpectreOptions.Display` that is not a `DisplayMode` no longer treats it as `Auto`: the reporter throws `ArgumentOutOfRangeException` as it handles `RunStarted`, so the run drops it and the error is on `RunResult.ReporterErrors`.
 - A journal's description is kept on one line: each line break in it becomes a space, in `JournalInfo.Description` and `JournalSummary.Description`, also for a journal written by 0.1.0. The Spectre header now shows it on one line, as the plain-text reporter already did.
 
 ### Fixed

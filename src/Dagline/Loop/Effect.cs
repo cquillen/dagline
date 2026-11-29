@@ -61,10 +61,7 @@ internal enum EffectKind
 /// <param name="Kind">What to carry out.</param>
 /// <param name="Event">The event to publish, for <see cref="EffectKind.Publish"/>.</param>
 /// <param name="Change">What the event changed in the run's snapshot, for <see cref="EffectKind.Publish"/>.</param>
-/// <param name="Task">
-/// The task whose body to start, for <see cref="EffectKind.StartBody"/>, or whose save is answered, for
-/// <see cref="EffectKind.AnswerSave"/>, which the loop answers by the save alone.
-/// </param>
+/// <param name="Task">The task whose body to start, for <see cref="EffectKind.StartBody"/>.</param>
 /// <param name="Entries">The entries to write, for <see cref="EffectKind.Record"/>.</param>
 /// <param name="Flush">Whether the entries are flushed to the disk, for <see cref="EffectKind.Record"/>.</param>
 /// <param name="Save">The save to answer, for <see cref="EffectKind.AnswerSave"/>.</param>
@@ -98,8 +95,7 @@ internal readonly record struct Effect(
 
     public static Effect EndRun(Exception? journalError) => new(EffectKind.EndRun, JournalError: journalError);
 
-    public static Effect SaveMade(BuiltTask task, CheckpointSave save) => new(EffectKind.AnswerSave, Task: task, Save: save);
+    public static Effect SaveMade(CheckpointSave save) => new(EffectKind.AnswerSave, Save: save);
 
-    public static Effect SaveRefused(BuiltTask task, CheckpointSave save, Exception refusal)
-        => new(EffectKind.AnswerSave, Task: task, Save: save, Refusal: refusal);
+    public static Effect SaveRefused(CheckpointSave save, Exception refusal) => new(EffectKind.AnswerSave, Save: save, Refusal: refusal);
 }

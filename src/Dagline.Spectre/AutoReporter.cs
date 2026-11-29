@@ -37,6 +37,7 @@ internal sealed class AutoReporter(SpectreOptions options) : IReporter
     {
         DisplayMode.Force => true,
         DisplayMode.Never => false,
-        _ => !Console.IsOutputRedirected && _console.Profile.Capabilities.Ansi,
+        DisplayMode.Auto => !Console.IsOutputRedirected && _console.Profile.Capabilities.Ansi,
+        _ => throw new ArgumentOutOfRangeException(nameof(options), options.Display, "Not a display mode."),
     };
 }

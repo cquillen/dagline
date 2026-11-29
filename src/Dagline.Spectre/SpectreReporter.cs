@@ -16,7 +16,9 @@ public static class SpectreReporter
     /// when standard output is not redirected and the console accepts ANSI sequences, and the plain-text reporter otherwise.
     /// Standard input, whether the process looks like it is in CI, and the size of the console are not looked at.
     /// <see cref="DisplayMode.Force"/> always chooses the display, also on a console that is not a terminal, and
-    /// <see cref="DisplayMode.Never"/> always chooses plain text, which then draws nothing on the console.
+    /// <see cref="DisplayMode.Never"/> always chooses plain text, which then draws nothing on the console. A value that is not a
+    /// <see cref="DisplayMode"/> makes the reporter throw <see cref="ArgumentOutOfRangeException"/> as it handles
+    /// <see cref="RunStarted"/>, so the run drops it and the error is on <see cref="RunResult.ReporterErrors"/>.
     /// The plain-text reporter is a <see cref="PlainTextReporter"/> on <see cref="SpectreOptions.PlainText"/>, or on standard
     /// output as it is when the run starts, with the options' clock.
     /// </para>

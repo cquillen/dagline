@@ -211,4 +211,86 @@ public class SnapshotAnswerTests
         waits.Where(wait => wait.Path == broken.Path).Select(wait => wait.Text).ShouldBe(["job 2 queued behind job 1", "job 2 queued behind job 1"]);
         waits.Where(wait => wait.Path == blank.Path).Select(wait => wait.Text).ShouldBe([null, null]);
     }
+
+    [Test]
+    public void What_a_later_run_has_left_counts_every_task_not_succeeded_on_a_journal_and_none_with_no_journal()
+    {
+        using var temporary = new TemporaryDirectory();
+        var onAJournal = LeftForALaterRun(QuickJournal.New(temporary.Path));
+        var withNoJournal = LeftForALaterRun(Journal.None);
+
+        onAJournal.ShouldBe((MidRun: 3, AtTheEnd: 2, Unsucceeded: 2));
+        withNoJournal.ShouldBe((MidRun: 0, AtTheEnd: 0, Unsucceeded: 2));
+    }
+
+    [Test]
+    public void The_earlier_successes_carry_every_warning_of_the_run_they_succeeded_in_those_kept_and_those_only_counted()
+    {
+        using var temporary = new TemporaryDirectory();
+        var first = ScriptedRun.Start(WarningGraph(_ => throw new InvalidOperationException("bad data")), new RunOptions { Journal = QuickJournal.New(temporary.Path) })
+            .Finish(TimeSpan.Zero);
+        var withNoJournal = ScriptedRun.Start(WarningGraph(ChecksTwice), new RunOptions { Journal = Journal.None }).Finish(TimeSpan.Zero);
+
+        var continued = ScriptedRun.Start(
+            WarningGraph(ChecksTwice),
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) }).Finish(TimeSpan.Zero);
+
+        first.Snapshot.EarlierSuccessesWarningCount.ShouldBe(0);
+        withNoJournal.Snapshot.EarlierSuccessesWarningCount.ShouldBe(0);
+        continued.Snapshot.EarlierSuccessesWithWarnings.Sum(task => task.Warnings.Count).ShouldBe(101);
+        continued.Snapshot.EarlierSuccessesWarningCount.ShouldBe(103);
+        continued.Snapshot.WarningCount.ShouldBe(104);
+    }
+
+    /// <summary>
+    /// One run of a task that succeeds, one that fails and one it blocks, with a journal or none: how many tasks a later run has
+    /// left while the first is still running, and at the end, beside how many have not succeeded at the end.
+    /// </summary>
+    private static (int MidRun, int AtTheEnd, int Unsucceeded) LeftForALaterRun(Journal journal)
+    {
+        var load = new PausedBody();
+        var builder = new GraphBuilder();
+        builder.Task("load", load.Body);
+        var check = builder.Task("check", _ => throw new InvalidOperationException("bad data"));
+        builder.Task("publish", _ => Task.CompletedTask).Requires(check);
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = journal });
+        run.Pump();
+        var midRun = run.Run.Current.LeftForALaterRun;
+
+        load.Release();
+        var result = run.Finish(TimeSpan.Zero);
+
+        return (midRun, result.Snapshot.LeftForALaterRun, result.Snapshot.Counts.Unsucceeded);
+    }
+
+    /// <summary>
+    /// A task that adds 102 warnings, 100 of them kept, and one that adds one, both succeeding, beside a task with the body
+    /// <paramref name="check"/>.
+    /// </summary>
+    private static Graph WarningGraph(TaskBody check)
+    {
+        var builder = new GraphBuilder();
+        builder.Task("noisy", context =>
+        {
+            for (var entity = 1; entity <= 102; entity++)
+            {
+                context.AddWarning($"entity {entity} has no region");
+            }
+
+            return Task.CompletedTask;
+        });
+        builder.Task("quiet", context =>
+        {
+            context.AddWarning("entity 3 has a bad date");
+            return Task.CompletedTask;
+        });
+        builder.Task("check", check);
+        return builder.Build();
+    }
+
+    private static Task ChecksTwice(TaskContext context)
+    {
+        context.AddWarning("entity 9 was checked twice");
+        return Task.CompletedTask;
+    }
 }

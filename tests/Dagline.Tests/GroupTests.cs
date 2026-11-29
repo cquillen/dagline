@@ -29,7 +29,7 @@ public class GroupTests
     }
 
     [Test]
-    public async Task A_group_that_has_not_settled_is_running_if_any_task_beneath_it_is_running_else_ready_if_any_is_ready_else_pending()
+    public void A_group_that_has_not_settled_is_running_if_any_task_beneath_it_is_running_else_ready_if_any_is_ready_else_pending()
     {
         var prepare = new PausedBody();
         var builder = new GraphBuilder();
@@ -41,12 +41,12 @@ public class GroupTests
         waiting.Task("verify", _ => Task.CompletedTask);
         var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        var source = await reporter.Source;
-        await prepare.Started;
-        var prepareRunning = source.Current;
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        run.Pump();
+        prepare.Started.IsCompleted.ShouldBeTrue();
+        var prepareRunning = run.Run.Current;
         prepare.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.Zero);
 
         prepareRunning[working.Path].Status.ShouldBe(NodeStatus.Running);
         prepareRunning[NodePath.Parse("shard-1/tenant-a")].Status.ShouldBe(NodeStatus.Running);
@@ -90,7 +90,7 @@ public class GroupTests
     }
 
     [Test]
-    public async Task An_empty_group_is_succeeded_from_the_start_to_the_end_of_the_run()
+    public void An_empty_group_is_succeeded_from_the_start_to_the_end_of_the_run()
     {
         var prepare = new PausedBody();
         var builder = new GraphBuilder();
@@ -100,12 +100,12 @@ public class GroupTests
         holdsOnlyAnEmptyGroup.Group("tenant-a");
         var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        var source = await reporter.Source;
-        await prepare.Started;
-        var prepareRunning = source.Current;
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        run.Pump();
+        prepare.Started.IsCompleted.ShouldBeTrue();
+        var prepareRunning = run.Run.Current;
         prepare.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.Zero);
 
         reporter.Snapshots[0][empty.Path].Status.ShouldBe(NodeStatus.Succeeded);
         prepareRunning[empty.Path].Status.ShouldBe(NodeStatus.Succeeded);
@@ -117,7 +117,7 @@ public class GroupTests
     }
 
     [Test]
-    public async Task The_counts_of_a_group_cover_the_tasks_beneath_it_at_any_depth_and_those_of_a_task_itself()
+    public void The_counts_of_a_group_cover_the_tasks_beneath_it_at_any_depth_and_those_of_a_task_itself()
     {
         var prepare = new PausedBody();
         var builder = new GraphBuilder();
@@ -129,12 +129,12 @@ public class GroupTests
         builder.Task("publish", _ => Task.CompletedTask).Requires(shard);
         var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        var source = await reporter.Source;
-        await prepare.Started;
-        var prepareRunning = source.Current;
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        run.Pump();
+        prepare.Started.IsCompleted.ShouldBeTrue();
+        var prepareRunning = run.Run.Current;
         prepare.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.Zero);
 
         prepareRunning[shard.Path].Counts.ByStatus().ShouldBe(Counts(pending: 2, running: 1));
         prepareRunning[tenant.Path].Counts.ByStatus().ShouldBe(Counts(pending: 1, running: 1));

@@ -85,7 +85,7 @@ internal sealed class TaskSample
                 return false;
             }
 
-            if (KeptLines.HowManyFit(_warningsKept, 1) == 1)
+            if (KeptLines.HasRoom(_warningsKept))
             {
                 _warningsKept++;
                 return true;
