@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Dagline;
 
 /// <summary>
@@ -934,11 +936,13 @@ internal sealed class StepCore
             case AfterWrite.Save:
                 SaveNotRecorded(failure);
                 break;
-            default:
+            case AfterWrite.RunStart or AfterWrite.Settles or AfterWrite.End:
                 // The run's start and settles go on as though written, and stop in place of any start. The end keeps the outcome
                 // the run reached, since the run had ended before its write failed.
                 Continue(follows);
                 return;
+            default:
+                throw new UnreachableException($"No write was under way, and its result was given: {follows}.");
         }
 
         // Which, once a write has failed, starts nothing: Dagline stops the run, unless a stop has been applied.
@@ -964,6 +968,8 @@ internal sealed class StepCore
             case AfterWrite.Save:
                 AfterTheSaveIsWritten();
                 break;
+            default:
+                throw new UnreachableException($"No write was under way to continue from: {follows}.");
         }
     }
 

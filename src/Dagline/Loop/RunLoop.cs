@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 
 namespace Dagline;
@@ -213,6 +214,8 @@ internal sealed class RunLoop
                 case EffectKind.AnswerSave:
                     AnswerSave(effect.Save!, effect.Refusal);
                     break;
+                default:
+                    throw new UnreachableException($"The loop does not carry out the effect {effect.Kind}.");
             }
         }
 

@@ -131,7 +131,7 @@ internal static class PlainTextLines
         {
             StopReason.AppAsked => "stop requested",
             StopReason.JournalWriteFailed => $"stop requested by Dagline, {_journalWriteFailed}",
-            _ => throw new ArgumentOutOfRangeException(nameof(stop), stop.Reason, null),
+            _ => throw new UnreachableException(),
         };
 
         return GracePeriodRules.IsUnlimited(requested.GracePeriod)
