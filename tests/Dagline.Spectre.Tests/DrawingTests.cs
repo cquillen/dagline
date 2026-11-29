@@ -93,6 +93,43 @@ public class DrawingTests
     }
 
     [Test]
+    public async Task A_console_resized_larger_gets_a_frame_at_the_new_size()
+    {
+        // More tasks than a 24-line frame can list, so the height the frame takes shows the size it was drawn at.
+        var bodies = Enumerable.Range(0, 13).Select(_ => new PausedBody()).ToArray();
+        var builder = new GraphBuilder();
+        for (var i = 0; i < bodies.Length; i++)
+        {
+            builder.Task($"t{i + 1}", bodies[i].Body);
+        }
+
+        await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24);
+        foreach (var body in bodies)
+        {
+            await body.Started;
+        }
+
+        var first = display.NextFrame();
+        display.Resize(40, 10);
+        display.NextFrame();
+        display.Resize(120, 30);
+        var larger = display.NextFrame();
+        var screen = display.Screen;
+        foreach (var body in bodies)
+        {
+            body.Release();
+        }
+
+        display.Finish();
+
+        first.Count.ShouldBe(24);
+        larger.Count.ShouldBe(30);
+        larger.ShouldAllBe(line => line.Length <= 120);
+        larger[1].ShouldBe(new string('━', 120));
+        screen.Overflowed.ShouldBeFalse();
+    }
+
+    [Test]
     [Arguments(100, 32)]
     [Arguments(60, 15)]
     [Arguments(20, 3)]

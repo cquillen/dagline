@@ -106,6 +106,24 @@ public class WorkingAndWaitingTests
     }
 
     [Test]
+    public async Task A_time_running_of_an_hour_or_more_is_shown_in_hours_and_minutes()
+    {
+        var a = new PausedBody();
+        var builder = new GraphBuilder();
+        builder.Task("a", a.Body);
+
+        await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24);
+        await a.Started;
+        display.Pump();
+        display.Clock.Advance(TimeSpan.FromHours(1) + TimeSpan.FromMinutes(15));
+        var frame = display.NextFrame();
+        a.Release();
+        display.Finish();
+
+        frame[^1].ShouldBe("● a" + new string(' ', 71) + "1h 15m");
+    }
+
+    [Test]
     public async Task When_more_tasks_are_working_than_fit_the_pane_says_how_many_it_left_out()
     {
         var bodies = Enumerable.Range(0, 12).Select(_ => new PausedBody()).ToArray();
@@ -217,7 +235,7 @@ public class WorkingAndWaitingTests
     }
 
     [Test]
-    public async Task The_waiting_pane_is_not_shown_when_no_task_is_waiting_and_the_working_pane_not_when_none_is_running()
+    public async Task The_waiting_pane_is_not_shown_when_no_task_is_waiting()
     {
         var a = new PausedBody();
         var builder = new GraphBuilder();

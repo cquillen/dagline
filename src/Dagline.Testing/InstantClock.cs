@@ -15,7 +15,10 @@ namespace Dagline.Testing;
 /// sum, as on the clock of a <see cref="ScriptedRun"/>. Delays made one after another, each once the last has ended, add up. A
 /// timer fires as soon as the thread pool runs it, so a delay made after another has fired starts from the time that one moved
 /// the clock to: after several concurrent delays the time is somewhere between the latest of them and their sum, depending on the
-/// order they were made and fired in. A test that needs exact times uses a scripted run's clock.
+/// order they were made and fired in. Nothing a caller can do holds a firing back, so no caller can make sure that concurrent
+/// delays are all made before any fires and so end at the latest of them: all that is certain is that the time ends within those
+/// bounds and never moves backwards. A test that needs exact times, concurrent delays among them, uses a scripted run's clock, or
+/// a <see cref="TaskHarness"/> with no clock passed, whose own clock moves only when the harness fires a timer.
 /// <see cref="GetTimestamp"/> counts the same time as <see cref="GetUtcNow"/>, so elapsed time measured either way is the same.
 /// </para>
 /// <para>
