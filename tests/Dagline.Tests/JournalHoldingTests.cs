@@ -198,6 +198,29 @@ public class JournalHoldingTests
     }
 
     [Test]
+    [Arguments("\"Unrecorded\"")]
+    [Arguments("99")]
+    public async Task A_journal_whose_run_ended_with_an_outcome_no_run_records_throws_carrying_the_version(string outcome)
+    {
+        using var temporary = new TemporaryDirectory();
+        var builder = new GraphBuilder();
+        builder.Task("load", _ => Task.CompletedTask);
+        var graph = builder.Build();
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
+        var id = first.Snapshot.Journal!.Id;
+        var file = temporary.Combine($"{id}.journal");
+        var written = await File.ReadAllTextAsync(file);
+        written.ShouldContain("\"outcome\":\"Complete\"");
+        await File.WriteAllTextAsync(file, written.Replace("\"outcome\":\"Complete\"", $"\"outcome\":{outcome}", StringComparison.Ordinal));
+
+        var thrown = await Should.ThrowAsync<JournalFormatException>(() => Runner.RunAsync(
+            graph,
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) }));
+
+        thrown.Version.ShouldBe(1);
+    }
+
+    [Test]
     public async Task A_journal_with_an_entry_missing_its_path_throws_on_continuing_and_is_listed_unreadable()
     {
         using var temporary = new TemporaryDirectory();
