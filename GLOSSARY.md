@@ -217,7 +217,7 @@ A run that a test drives on its own thread: nothing of it happens until the test
 _Avoid_: Manual run, fake run, simulated run
 
 **Checkpoint**:
-A small piece of text a running task saves so that a later run continuing the same journal can carry on from it instead of starting over. It lasts in the journal until the task succeeds.
+A small piece of text a running task saves so that a later run continuing the same journal can carry on from it instead of starting over. Dagline holds on to it until the task succeeds.
 _Avoid_: Saved state, bookmark, handle, resume token
 
 ### Reporters
