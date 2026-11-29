@@ -48,7 +48,7 @@ internal enum EffectKind
     /// Answers a task's checkpoint save as the core decided it: made, once its entry is written, when the run is on a journal, with
     /// the saved text already written by the core where the task's checkpoint reads back from, so it does before the answer resumes
     /// the task; or refused, with the refusal the effect carries, which the core built, a <see cref="JournalWriteException"/>
-    /// holding the current snapshot for a save the journal could not take.
+    /// holding the journal's failure for a save the journal could not take.
     /// </summary>
     AnswerSave,
 }

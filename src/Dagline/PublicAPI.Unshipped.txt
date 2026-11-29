@@ -11,6 +11,7 @@
 *REMOVED*static Dagline.Runner.RunAsync(Dagline.Graph! graph, Dagline.RunOptions! options, Dagline.StopSignal? stop = null) -> System.Threading.Tasks.Task<Dagline.RunResult!>!
 *REMOVED*static Dagline.Journal.Continue(string! directory, string! id) -> Dagline.Journal!
 *REMOVED*static Dagline.Journal.New(string! directory, string? description = null) -> Dagline.Journal!
+*REMOVED*Dagline.JournalWriteException.Snapshot.get -> Dagline.Snapshot!
 Dagline.DrainRequested
 Dagline.DrainRequested.Equals(Dagline.DrainRequested? other) -> bool
 Dagline.DrainState
