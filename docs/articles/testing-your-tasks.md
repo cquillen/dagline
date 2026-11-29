@@ -243,13 +243,15 @@ public async Task A_failed_export_blocks_the_report()
 
 `Failed`, `Blocked`, `Cancelled`, `NeverReached`, `EarlierSuccesses`, `WithWarnings` and `Counts` on <xref:Dagline.Snapshot> answer most questions about a whole run without a reporter.
 
+On an `InstantClock`, a timer's due time is fixed when it is made or changed, from the clock's time at that moment, and firing it moves the clock to its due time if that is later than now, never backwards. Two tasks that each wait in parallel, one for an hour and one for two, leave the clock two hours on, not three, as the harness's own clock does; a task that waits an hour and then another hour leaves it two hours on, since its second delay is made once the first has ended. So the times a test reads from the run's snapshot are the times the run would really have taken.
+
 ### Do not hand an instant clock to a reporter
 
 A periodic timer on an `InstantClock` fires again and again, moving time forward each time, until it is disposed, and the guard does not stop it, because the guard is checked only when a delay or timer is made. Anything that keeps a periodic timer for the life of a run would spin on it. Reporters do: the plain-text reporter and the terminal display both refresh on a timer. Give a reporter a clock of its own, such as `TimeProvider.System`, or leave reporters out of a test run.
 
 ### A graph run on the instant clock with reporters
 
-The run measures its [reporter wait](reporters.md#the-reporter-wait) on its own clock, and on an `InstantClock` that timer fires as soon as the thread pool runs it, moving the clock forward by the wait. Whether a reporter is still busy by then is a race: one may be dropped, and be on `ReporterErrors`, and the clock may end the run the length of the wait further on. A run with no reporter, or whose reporters have all caught up as it ends, makes no such timer, so the clock does not move at the end of the run. To have every reporter handle every event, and keep the clock where the tasks left it, wait for the reporters with no limit:
+The run measures its [reporter wait](reporters.md#the-reporter-wait) on its own clock, and on an `InstantClock` that timer fires as soon as the thread pool runs it, moving the clock on to the end of the wait. Whether a reporter is still busy by then is a race: one may be dropped, and be on `ReporterErrors`, and the clock may end the run the length of the wait further on. A run with no reporter, or whose reporters have all caught up as it ends, makes no such timer, so the clock does not move at the end of the run. To have every reporter handle every event, and keep the clock where the tasks left it, wait for the reporters with no limit:
 
 ```csharp
 var result = await Runner.RunAsync(graph, new RunOptions

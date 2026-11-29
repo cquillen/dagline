@@ -31,7 +31,29 @@ public class InstantClockTests
     }
 
     [Test]
-    public async Task With_several_delays_in_flight_the_time_advances_by_each_and_never_moves_backwards()
+    public async Task Two_delays_in_flight_at_once_end_at_the_later_of_the_two_not_their_sum()
+    {
+        var clock = new InstantClock();
+
+        await Task.WhenAll(Task.Delay(TimeSpan.FromMinutes(1), clock), Task.Delay(TimeSpan.FromMinutes(2), clock));
+
+        clock.GetUtcNow().ShouldBe(_start.AddMinutes(2));
+    }
+
+    [Test]
+    public async Task Delays_made_one_after_another_move_the_time_by_their_sum()
+    {
+        var clock = new InstantClock();
+
+        await Task.Delay(TimeSpan.FromMinutes(1), clock);
+        await Task.Delay(TimeSpan.FromMinutes(2), clock);
+        await Task.Delay(TimeSpan.FromMinutes(3), clock);
+
+        clock.GetUtcNow().ShouldBe(_start.AddMinutes(6));
+    }
+
+    [Test]
+    public async Task With_several_delays_in_flight_the_time_moves_to_the_latest_due_time_and_never_moves_backwards()
     {
         var clock = new InstantClock();
         var started = clock.GetTimestamp();
@@ -42,10 +64,10 @@ public class InstantClockTests
             Task.Delay(TimeSpan.FromMinutes(2), clock).ContinueWith(_ => { lock (seen) { seen.Add(clock.GetUtcNow()); } }, TaskScheduler.Default),
             Task.Delay(TimeSpan.FromMinutes(3), clock).ContinueWith(_ => { lock (seen) { seen.Add(clock.GetUtcNow()); } }, TaskScheduler.Default));
 
-        clock.GetUtcNow().ShouldBe(_start.AddMinutes(6));
-        clock.GetElapsedTime(started).ShouldBe(TimeSpan.FromMinutes(6));
+        clock.GetUtcNow().ShouldBe(_start.AddMinutes(3));
+        clock.GetElapsedTime(started).ShouldBe(TimeSpan.FromMinutes(3));
         seen.Count.ShouldBe(3);
-        seen.ShouldAllBe(time => time > _start && time <= _start.AddMinutes(6));
+        seen.ShouldAllBe(time => time > _start && time <= _start.AddMinutes(3));
     }
 
     [Test]
