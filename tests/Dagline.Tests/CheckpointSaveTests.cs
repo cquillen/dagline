@@ -141,19 +141,22 @@ public class CheckpointSaveTests
         var run = ScriptedRun.Start(OneTask(export), StoppingOptions(QuickJournal.New(temporary.Path), clock));
         run.Pump();
         var context = await export.Started;
+        var earlier = context.SaveCheckpointAsync("job-17", CancellationToken.None);
+        run.Pump();
+        await earlier;
         run.Run.Stop();
         run.Pump();
 
         clock.Advance(_gracePeriod);
-        var save = context.SaveCheckpointAsync("job-17", CancellationToken.None);
+        var save = context.SaveCheckpointAsync("job-18", CancellationToken.None);
         var clearing = context.ClearCheckpointAsync(CancellationToken.None);
         var first = run.Finish(TimeSpan.Zero);
 
         await Should.ThrowAsync<InvalidOperationException>(save);
         await Should.ThrowAsync<InvalidOperationException>(clearing);
-        context.Checkpoint.ShouldBe("");
+        context.Checkpoint.ShouldBe("job-17");
         first.Snapshot[NodePath.Parse("export")].Status.ShouldBe(NodeStatus.Cancelled);
-        HandedBack(temporary, first).ShouldBe("");
+        HandedBack(temporary, first).ShouldBe("job-17");
     }
 
     [Test]

@@ -151,6 +151,7 @@ public class EndingEarlyTests
         using var stop = new CancellationTokenSource();
         var run = ScriptedRun.Start(Chain(prepare.Body, Succeeds), Options(reporter, TimeSpan.FromSeconds(30)) with { TimeProvider = clock }, stop.Token);
         run.Pump();
+        clock.Advance(TimeSpan.FromSeconds(5));
 
         await stop.CancelAsync();
         run.Pump();
@@ -175,10 +176,12 @@ public class EndingEarlyTests
             "prepare: running -> cancelled",
             "run ended: stopped",
         ]);
-        reporter.Events.OfType<GraceEnded>().Single().At.ShouldBe(_runStart.AddSeconds(30));
+        reporter.Events.OfType<GraceEnded>().Single().At.ShouldBe(_runStart.AddSeconds(35));
         result.Snapshot.Drain.ShouldBeNull();
-        result.Snapshot.Stop!.Deadline.ShouldBe(_runStart.AddSeconds(30));
-        result.Snapshot.Ended.ShouldBe(_runStart.AddSeconds(30));
+        var stopFacts = result.Snapshot.Stop!;
+        (stopFacts.RequestedAt, stopFacts.GracePeriod, stopFacts.Deadline)
+            .ShouldBe((_runStart.AddSeconds(5), TimeSpan.FromSeconds(30), _runStart.AddSeconds(35)));
+        result.Snapshot.Ended.ShouldBe(_runStart.AddSeconds(35));
         result.Snapshot[NodePath.Parse("prepare")].Message.ShouldBe("still running when the grace period ended");
     }
 

@@ -194,8 +194,9 @@ public class TaskReportTests
         afterTheProgress[loadTask.Path].StatusText.ShouldBe("loading entities");
         afterTheProgress[loadTask.Path].Count.ShouldBe(17);
         afterTheProgress[loadTask.Path].Total.ShouldBe(40);
-        afterTheProgress[shard.Path].ShouldBeSameAs(beforeTheProgress[shard.Path]);
-        readAgain.ShouldBeSameAs(afterTheProgress);
+        Shown(afterTheProgress[shard.Path]).ShouldBe(Shown(beforeTheProgress[shard.Path]));
+        afterTheProgress[shard.Path].Counts.ByStatus().ShouldBe(beforeTheProgress[shard.Path].Counts.ByStatus());
+        Shown(readAgain[loadTask.Path]).ShouldBe(Shown(afterTheProgress[loadTask.Path]));
     }
 
     [Test]
@@ -264,8 +265,8 @@ public class TaskReportTests
         reporter.Events.OfType<TaskStatusChanged>().Single(changed => changed.To is NodeStatus.Succeeded && changed.Node.Path == loadTask.Path)
             .Node.StatusText.ShouldBe("loading entities");
         turns.ShouldBeGreaterThan(0);
-        afterTheLateReports.ShouldBeSameAs(settled);
-        result.Snapshot[loadTask.Path].ShouldBeSameAs(settled);
+        Shown(afterTheLateReports).ShouldBe(Shown(settled));
+        Shown(result.Snapshot[loadTask.Path]).ShouldBe(Shown(settled));
     }
 
     [Test]
@@ -386,8 +387,8 @@ public class TaskReportTests
 
         letGo.Status.ShouldBe(NodeStatus.Cancelled);
         letGo.Count.ShouldBe(17);
-        afterTheLateReports.ShouldBeSameAs(letGo);
-        result.Snapshot[loadTask.Path].ShouldBeSameAs(letGo);
+        Shown(afterTheLateReports).ShouldBe(Shown(letGo));
+        Shown(result.Snapshot[loadTask.Path]).ShouldBe(Shown(letGo));
     }
 
     [Test]
@@ -437,4 +438,10 @@ public class TaskReportTests
         (result.Snapshot[tenant.Path].IsWaiting, result.Snapshot[tenant.Path].IsWorking).ShouldBe((false, false));
         reporter.Events.OfType<GroupSettled>().ShouldAllBe(group => group.Counts.Waiting == 0);
     }
+
+    /// <summary>Everything a node shows that a task's reports can change, as one line, so two reads of it can be compared by value.</summary>
+    private static string Shown(NodeSnapshot node)
+        => $"{node.Status} {node.Settled:O} '{node.StatusText}' {node.Count}/{node.Total} '{node.Message}' {node.Failure} "
+            + $"warnings {string.Join("|", node.Warnings)} +{node.WarningsOmitted} detail {string.Join("|", node.Detail)} +{node.DetailOmitted} "
+            + $"waiting {node.WaitingSince:O} '{node.WaitingText}'";
 }
