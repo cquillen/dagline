@@ -364,7 +364,7 @@ public class ReporterTests
     {
         paused.Release();
 
-        // The paused reporter awaits its release through WaitAsync with the run's token, so its call resumes on the thread pool
+        // The paused reporter awaits its release through WaitAsync with a cancellable token, so its call resumes on the thread pool
         // before it comes back to the pump: the one wait here is for that hop, and the run then finishes with no more waiting.
         run.PumpUntil(_ => run.Run.Result.IsCompleted, TimeSpan.FromSeconds(30)).ShouldBeTrue();
         return run.Finish(TimeSpan.Zero);
