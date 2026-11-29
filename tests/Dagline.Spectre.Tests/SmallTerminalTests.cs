@@ -52,7 +52,7 @@ public class SmallTerminalTests
     }
 
     [Test]
-    [Arguments(30,"Dagline  no jo… 0%  elapsed 0s")]
+    [Arguments(30, "Dagline  no jo… 0%  elapsed 0s")]
     [Arguments(20, "Dagl… 0%  elapsed 0s")]
     [Arguments(16, "… 0%  elapsed 0s")]
     public async Task In_a_narrow_terminal_the_header_cuts_its_title_and_keeps_the_percentage_and_the_time(int width, string first)
