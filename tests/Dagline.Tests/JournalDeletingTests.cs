@@ -78,19 +78,13 @@ public class JournalDeletingTests
     }
 
     [Test]
-    public void An_id_not_in_the_id_format_is_refused_by_the_call_itself()
-    {
-        Should.Throw<ArgumentException>(() => { _ = Journals.DeleteAsync("journals", "../20261111T041200Z-a3f9c2"); })
-            .ParamName.ShouldBe("id");
-    }
-
-    [Test]
     [Arguments("../20261111T041200Z-a3f9c2")]
     [Arguments("20261111T041200Z-A3F9C2")]
     [Arguments("")]
-    public async Task Deleting_an_id_not_in_the_id_format_is_an_argument_error(string id)
+    public void An_id_not_in_the_id_format_is_refused_by_the_call_itself(string id)
     {
-        (await Should.ThrowAsync<ArgumentException>(() => Journals.DeleteAsync("journals", id))).ParamName.ShouldBe("id");
+        Should.Throw<ArgumentException>(() => { _ = Journals.DeleteAsync("journals", id); })
+            .ParamName.ShouldBe("id");
     }
 
     [Test]

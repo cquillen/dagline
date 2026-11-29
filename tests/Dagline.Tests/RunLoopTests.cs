@@ -26,6 +26,8 @@ public class RunLoopTests
         "run ended: complete",
     ];
 
+    private static readonly DateTimeOffset _start = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
     [Test]
     public void A_scripted_chain_runs_to_complete_on_the_test_thread_with_each_event_in_order()
     {
@@ -76,8 +78,6 @@ public class RunLoopTests
 
         run.Finish(TimeSpan.Zero);
 
-        // The start, three bodies' ends, and the reporters being done.
-        clock.Reads.ShouldBe(5);
         var times = reporter.Events.Select(runEvent => runEvent.At - CountingClock.First).ToList();
         times.ShouldBe(
         [
@@ -89,7 +89,7 @@ public class RunLoopTests
     }
 
     [Test]
-    public void The_message_detail_lines_and_a_reported_failure_leave_the_clock_alone_and_a_warning_and_a_wait_each_read_it_once()
+    public void Progress_the_message_detail_lines_and_a_reported_failure_leave_the_clock_alone_and_a_warning_and_a_wait_each_read_it_once()
     {
         var reported = new TaskCompletionSource();
         var warned = new TaskCompletionSource();
@@ -100,6 +100,12 @@ public class RunLoopTests
         builder.Task("load", async context =>
         {
             await reported.Task;
+            for (var entity = 1; entity <= 60; entity++)
+            {
+                context.SetStatusText($"loading entity {entity}");
+                context.SetCount(entity, 60);
+            }
+
             context.SetMessage("loaded 60 entities");
             context.AddDetail("entity 3: no owner", "entity 7: no owner");
             _ = context.Fail("2 bad entities", "entity 3", "entity 7");
@@ -113,41 +119,34 @@ public class RunLoopTests
 
             await ends.Task;
         });
-        var clock = new CountingClock();
-        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [new RecordingReporter()], TimeProvider = clock });
+        // Every read moves this clock on by a second, so a report that read it would shift the time of every later event.
+        var clock = new FakeTimeProvider(_start) { AutoAdvanceAmount = Seconds(1) };
+        var reporter = new RecordingReporter();
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter], TimeProvider = clock });
         run.Pump();
-        var readsAtTheStart = clock.Reads;
 
         reported.SetResult();
         run.Pump();
-        clock.Reads.ShouldBe(readsAtTheStart);
-
         warned.SetResult();
         run.Pump();
-        clock.Reads.ShouldBe(readsAtTheStart + 1);
-
         waiting.SetResult();
         run.Pump();
-        clock.Reads.ShouldBe(readsAtTheStart + 2);
-
         waited.SetResult();
         run.Pump();
-        clock.Reads.ShouldBe(readsAtTheStart + 3);
-
         ends.SetResult();
         run.Finish(TimeSpan.Zero).Outcome.ShouldBe(RunOutcome.Incomplete);
-    }
 
-    [Test]
-    public async Task The_same_chain_runs_to_complete_on_the_thread_pool()
-    {
-        var reporter = new RecordingReporter();
-
-        var result = await Runner.RunAsync(Chain(Succeeds, Yields, Succeeds), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-
-        result.Outcome.ShouldBe(RunOutcome.Complete);
-        reporter.Lines.ShouldBe(_chainLines);
-        reporter.Snapshots[^1].ShouldBeSameAs(result.Snapshot);
+        reporter.Events.Select(runEvent => (EventLine.Describe(runEvent), runEvent.At - _start)).ShouldBe(
+        [
+            ("run started", Seconds(0)),
+            ("load: pending -> ready", Seconds(0)),
+            ("load: ready -> running", Seconds(0)),
+            ("warning load: entity 9 is late", Seconds(1)),
+            ("waiting load: the export", Seconds(2)),
+            ("waited load", Seconds(3)),
+            ("load: running -> failed", Seconds(4)),
+            ("run ended: incomplete", Seconds(4)),
+        ]);
     }
 
     [Test]
@@ -159,10 +158,12 @@ public class RunLoopTests
         var graph = Chain(Succeeds, Yields, Succeeds);
 
         ScriptedRun.Start(graph, new RunOptions { Journal = Journal.None, Reporters = [scripted], TimeProvider = clock }).Finish(TimeSpan.Zero);
-        await Runner.RunAsync(graph, new RunOptions { Journal = Journal.None, Reporters = [onThePool], TimeProvider = clock });
+        var onThePoolResult = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.None, Reporters = [onThePool], TimeProvider = clock });
 
         scripted.Lines.ShouldBe(_chainLines);
         Described(onThePool).ShouldBe(Described(scripted));
+        onThePoolResult.Outcome.ShouldBe(RunOutcome.Complete);
+        onThePool.Snapshots[^1].ShouldBeSameAs(onThePoolResult.Snapshot);
     }
 
     [Test]
@@ -419,7 +420,7 @@ public class RunLoopTests
     }
 
     /// <summary>
-    /// A clock that moves on one second at each read and counts the reads; it can be told to throw at one of them, and to make
+    /// A clock that moves on one second at each read; it can be told to throw at one of its reads, and to make
     /// timers that never fire and throw as they are disposed.
     /// </summary>
     private sealed class CountingClock : TimeProvider
@@ -428,7 +429,7 @@ public class RunLoopTests
 
         public static readonly DateTimeOffset First = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-        public int Reads { get; private set; }
+        private int _reads;
 
         public int? FailAtRead { get; init; }
 
@@ -444,8 +445,8 @@ public class RunLoopTests
 
         public override DateTimeOffset GetUtcNow()
         {
-            Reads++;
-            return Reads == FailAtRead ? throw new InvalidOperationException(Failure) : First.AddSeconds(Reads - 1);
+            _reads++;
+            return _reads == FailAtRead ? throw new InvalidOperationException(Failure) : First.AddSeconds(_reads - 1);
         }
     }
 

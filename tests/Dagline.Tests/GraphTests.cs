@@ -17,6 +17,7 @@ public class GraphTests
 
         var result = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.None, Reporters = [reporter] });
 
+        result.Outcome.ShouldBe(RunOutcome.Complete);
         graph.Select(node => node.Path.ToString()).ShouldBe(["a", "a/x", "a/y", "b"]);
         result.Snapshot.Nodes.Select(node => node.Path.ToString()).ShouldBe(["a", "a/x", "a/y", "b"]);
         reporter.Lines.Take(7).ShouldBe(
@@ -29,6 +30,7 @@ public class GraphTests
             "a/y: ready -> running",
             "b: ready -> running",
         ]);
+        reporter.Lines[^1].ShouldBe("run ended: complete");
     }
 
     [Test]
