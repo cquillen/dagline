@@ -7,7 +7,7 @@ namespace Dagline;
 /// <remarks>
 /// <para>
 /// It has no thread, no clock and no await, and is given one input at a time by the loop alone. It owns the task instances, the
-/// ready tasks, the slots, the held tasks, the roll-up and the snapshots, and where the run is in its life.
+/// ready tasks, the slots, the held tasks, the roll-up, the snapshots and the tasks' checkpoints, and where the run is in its life.
 /// </para>
 /// <para>
 /// A record is always the last effect of its list. What follows the write is kept in <see cref="_afterWrite"/>, and the core then
@@ -799,8 +799,8 @@ internal sealed class StepCore
         _effects.Add(Effect.SaveRefused(task, save, NotWritten(failure)));
     }
 
-    // The answer is the only effect of its input, or comes before the stop the failure applies, so the current snapshot is the one
-    // the loop would read as it carries the answer out: as of the events published before it.
+    // Read as the core decides: the answer is the first effect of its input, ahead of the stop a failed write applies, so the current
+    // snapshot is as of the events published before the answer.
     private JournalWriteException NotWritten(Exception failure) => new(failure, _source.Current);
 
     /// <summary>
