@@ -198,7 +198,7 @@ builder.Task("export", async context =>
 
 When the run is stopped, killed or fails while the job is in flight, the next run that continues the journal hands `job` back, and the task waits for the same job instead of submitting a new one. Once the task succeeds, the checkpoint is gone.
 
-The job task of the `Batch` sample is this pattern, with the clearing below and a comment on the open window. [Its README](https://github.com/cquillen/dagline/blob/main/samples/Dagline.Samples.Batch/README.md#3-ctrlc-during-the-jobs-then-again) shows a stopped run re-attaching to its jobs.
+The job task of the `Batch` sample is this pattern, with the clearing below and a comment on the open window. [Its README](https://github.com/cquillen/dagline/blob/main/samples/Dagline.Samples.Batch/README.md#3-ctrlc-twice-during-the-jobs-then-run-again) shows a stopped run re-attaching to its jobs.
 
 ### Clearing a checkpoint for a fresh start
 

@@ -145,7 +145,7 @@ Everything a run does in response to one thing happening: a start, a settle, a s
 _Avoid_: Tick, cycle, batch
 
 **Input**:
-Something posted to a run's inbox for its loop to apply in one step: a task's kept report, a body's end, a checkpoint save, a drain, a stop, the end of the grace period, a write's result.
+One thing the run's loop applies in one step: a task's kept report, a body's end, a checkpoint save, a drain, a stop or the end of the grace period, each posted to the run's inbox, or the result of a journal write, which the loop applies next without posting it.
 _Avoid_: Message, command, request
 
 **Effect**:
