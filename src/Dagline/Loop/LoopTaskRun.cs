@@ -47,7 +47,7 @@ internal sealed class LoopTaskRun(Inbox inbox, TaskSamples samples, Graph graph,
     /// </summary>
     public void AddDetail(BuiltTask task, IEnumerable<string> texts)
     {
-        var kept = KeptLines(task, texts, out var countsChanged);
+        var kept = LinesToPost(task, texts, out var countsChanged);
         if (kept.Length > 0)
         {
             inbox.Post(Input.DetailKept(task, kept));
@@ -62,7 +62,7 @@ internal sealed class LoopTaskRun(Inbox inbox, TaskSamples samples, Graph graph,
     /// </summary>
     public void Fail(BuiltTask task, string message, IEnumerable<string> detail)
     {
-        inbox.Post(Input.FailureReported(task, message, KeptLines(task, detail, out var countsChanged)));
+        inbox.Post(Input.FailureReported(task, message, LinesToPost(task, detail, out var countsChanged)));
         PostIfChanged(task, countsChanged);
     }
 
@@ -94,7 +94,7 @@ internal sealed class LoopTaskRun(Inbox inbox, TaskSamples samples, Graph graph,
         => source.Published.Nodes[graph.DependencyPositionOf(task, dependency)].Status;
 
     /// <summary>The lines of <paramref name="texts"/>, one for each line break, as far as the task's sample keeps them.</summary>
-    private string[] KeptLines(BuiltTask task, IEnumerable<string> texts, out bool countsChanged)
+    private string[] LinesToPost(BuiltTask task, IEnumerable<string> texts, out bool countsChanged)
     {
         string[] lines = [.. texts.SelectMany(LineBreaks.Lines)];
         var kept = samples[task].KeepDetail(lines.Length, out countsChanged);

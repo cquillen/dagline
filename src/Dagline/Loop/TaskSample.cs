@@ -21,8 +21,8 @@ namespace Dagline;
 /// </remarks>
 internal sealed class TaskSample
 {
-    /// <summary>How many warnings, and separately how many detail lines, are kept for one task. The rest are counted.</summary>
-    public const int Kept = 100;
+    /// <summary>How many warnings, and separately how many detail lines, are kept for one task: <see cref="KeptLines.Kept"/>.</summary>
+    public const int Kept = KeptLines.Kept;
 
     private readonly Lock _gate = new();
     private string? _statusText;
@@ -85,7 +85,7 @@ internal sealed class TaskSample
                 return false;
             }
 
-            if (_warningsKept < Kept)
+            if (KeptLines.HowManyFit(_warningsKept, 1) == 1)
             {
                 _warningsKept++;
                 return true;
@@ -113,7 +113,7 @@ internal sealed class TaskSample
                 return 0;
             }
 
-            var kept = Math.Min(lines, Kept - _detailKept);
+            var kept = KeptLines.HowManyFit(_detailKept, lines);
             _detailKept += kept;
             if (lines > kept)
             {

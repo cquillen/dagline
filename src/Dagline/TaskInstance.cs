@@ -31,10 +31,8 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     private FailureKind? _failure;
     private NodePath? _blockedBy;
     private string? _message;
-    private IReadOnlyList<string> _detail = [];
-    private int _detailOmitted;
-    private IReadOnlyList<string> _warnings = [];
-    private int _warningsOmitted;
+    private KeptLines _detail = KeptLines.None;
+    private KeptLines _warnings = KeptLines.None;
     private int _warningsBeyondKeptTaken;
     private int _detailBeyondKeptTaken;
     private string? _statusText;
@@ -63,10 +61,8 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
         Status = NodeStatus.Succeeded,
         _isEarlierSuccess = true,
         _message = recorded.Message,
-        _detail = recorded.Detail,
-        _detailOmitted = recorded.DetailOmitted,
-        _warnings = recorded.Warnings,
-        _warningsOmitted = recorded.WarningsOmitted,
+        _detail = new(recorded.Detail, recorded.DetailOmitted),
+        _warnings = new(recorded.Warnings, recorded.WarningsOmitted),
         _settled = recorded.Time,
     };
 
@@ -74,7 +70,7 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     private bool IsRunning => Status is NodeStatus.Running;
 
     /// <summary>How many warnings the task has added: those kept and those only counted.</summary>
-    public int WarningCount => _warnings.Count + _warningsOmitted;
+    public int WarningCount => _warnings.Count;
 
     /// <summary>The task as a snapshot shows it now. Each call makes a new one.</summary>
     public NodeSnapshot ToNodeSnapshot() => new(task, Status, TaskCounts.OfOneTask(Status, waiting: _waitingSince is not null, _isEarlierSuccess))
@@ -82,10 +78,10 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
         Failure = _failure,
         BlockedBy = _blockedBy,
         Message = _message,
-        Detail = _detail,
-        DetailOmitted = _detailOmitted,
-        Warnings = _warnings,
-        WarningsOmitted = _warningsOmitted,
+        Detail = _detail.Lines,
+        DetailOmitted = _detail.Omitted,
+        Warnings = _warnings.Lines,
+        WarningsOmitted = _warnings.Omitted,
         StatusText = _statusText,
         Count = _count,
         Total = _total,
@@ -188,23 +184,25 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     /// <returns>Whether either count changed what the task holds.</returns>
     public bool TakeCountsBeyondKept(CountsBeyondKept counts)
     {
-        var (warnings, detail) = counts;
-        var changed = false;
-        if (_warnings.Count >= TaskSample.Kept && warnings != _warningsBeyondKeptTaken)
+        // Not ||: both counts are taken, whether or not the first changed anything.
+        return TakeCountBeyondKept(ref _warnings, counts.Warnings, ref _warningsBeyondKeptTaken)
+            | TakeCountBeyondKept(ref _detail, counts.Detail, ref _detailBeyondKeptTaken);
+    }
+
+    /// <summary>
+    /// Adds to the lines omitted what the sample counted beyond the kept since the last take, once every kept line is applied.
+    /// </summary>
+    /// <returns>Whether it changed what the task holds.</returns>
+    private static bool TakeCountBeyondKept(ref KeptLines lines, int beyondKept, ref int taken)
+    {
+        if (!lines.IsFull || beyondKept == taken)
         {
-            _warningsOmitted += warnings - _warningsBeyondKeptTaken;
-            _warningsBeyondKeptTaken = warnings;
-            changed = true;
+            return false;
         }
 
-        if (_detail.Count >= TaskSample.Kept && detail != _detailBeyondKeptTaken)
-        {
-            _detailOmitted += detail - _detailBeyondKeptTaken;
-            _detailBeyondKeptTaken = detail;
-            changed = true;
-        }
-
-        return changed;
+        lines = lines.WithMoreOmitted(beyondKept - taken);
+        taken = beyondKept;
+        return true;
     }
 
     /// <summary>
@@ -219,7 +217,7 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
         }
 
         var kept = LineBreaks.OneLine(warning);
-        _warnings = [.. _warnings, kept];
+        _warnings = _warnings.With([kept]);
 
         return new TaskChange(Task: null, new WarningAdded(now, task.Path, kept));
     }
@@ -237,15 +235,15 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
         return Changed();
     }
 
-    /// <summary>Adds detail lines, one for each line of each text, up to the number kept. It is never an event.</summary>
-    public TaskChange? AddDetail(IEnumerable<string> texts)
+    /// <summary>Adds detail lines, already split, up to the number kept. It is never an event.</summary>
+    public TaskChange? AddDetail(IReadOnlyList<string> lines)
     {
         if (!IsRunning)
         {
             return null;
         }
 
-        AddDetailLines(texts);
+        _detail = _detail.With(lines);
 
         return Changed();
     }
@@ -254,7 +252,7 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     /// Records a reported failure: sets the message and adds the detail lines, and from now on the task settles failed
     /// as a reported failure, however its body ends. It is never an event.
     /// </summary>
-    public TaskChange? Fail(string message, IEnumerable<string> detail)
+    public TaskChange? Fail(string message, IReadOnlyList<string> detail)
     {
         if (!IsRunning)
         {
@@ -262,7 +260,7 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
         }
 
         ReplaceMessage(message);
-        AddDetailLines(detail);
+        _detail = _detail.With(detail);
         _failureReported = true;
 
         return Changed();
@@ -355,7 +353,7 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
         if (outcome.ReplacingMessage is not null)
         {
             ReplaceMessage(outcome.ReplacingMessage);
-            AddDetailLines(outcome.AddedDetail);
+            _detail = _detail.With(outcome.AddedDetail);
         }
 
         return Moved(from, now);
@@ -386,13 +384,4 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     }
 
     private void ReplaceMessage(string message) => _message = LineBreaks.OneLineOrNone(message);
-
-    private void AddDetailLines(IEnumerable<string> texts)
-    {
-        string[] lines = [.. texts.SelectMany(LineBreaks.Lines)];
-        var kept = Math.Min(lines.Length, TaskSample.Kept - _detail.Count);
-
-        _detail = [.. _detail, .. lines.Take(kept)];
-        _detailOmitted += lines.Length - kept;
-    }
 }
