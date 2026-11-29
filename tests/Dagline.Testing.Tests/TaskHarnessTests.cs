@@ -190,11 +190,11 @@ public class TaskHarnessTests
     {
         var clock = new FakeTimeProvider(UniqueStart());
         var harness = TaskHarness.For(_ => Task.CompletedTask, timeProvider: clock);
+        var before = HarnessDirectories();
 
         await harness.RunAsync();
-        var journal = FindJournal(clock.GetUtcNow());
-        journal.ShouldNotBeNull();
-        var directory = Path.GetDirectoryName(journal)!;
+        var directory = await FindHarnessDirectoryAsync(HarnessDirectories().Except(before), clock.GetUtcNow());
+        directory.ShouldNotBeNull();
         Path.GetDirectoryName(directory).ShouldBe(Path.TrimEndingDirectorySeparator(Path.GetTempPath()));
         Path.GetFileName(directory).ShouldStartWith("dagline-harness-");
         if (!OperatingSystem.IsWindows())
@@ -241,10 +241,23 @@ public class TaskHarnessTests
     private static DateTimeOffset UniqueStart() =>
         new DateTimeOffset(2100, 1, 1, 0, 0, 0, TimeSpan.Zero).AddSeconds(Random.Shared.NextInt64(1_000_000_000));
 
-    private static string? FindJournal(DateTimeOffset createdAt)
+    private static HashSet<string> HarnessDirectories() =>
+        [.. Directory.EnumerateDirectories(Path.GetTempPath(), "dagline-harness-*", new EnumerationOptions { IgnoreInaccessible = true })];
+
+    // Listing takes each journal's lock for a moment, which can make another harness's run throw: so only the directories
+    // that appeared during this run are listed, never every harness directory under the temporary directory.
+    private static async Task<string?> FindHarnessDirectoryAsync(IEnumerable<string> candidates, DateTimeOffset createdAt)
     {
-        var options = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 1, IgnoreInaccessible = true };
-        return Directory.EnumerateFiles(Path.GetTempPath(), $"{createdAt:yyyyMMdd'T'HHmmss'Z'}-*.journal", options).SingleOrDefault();
+        foreach (var candidate in candidates)
+        {
+            var listing = await Journals.ListAsync(candidate);
+            if (listing.Journals.Any(journal => journal.Created == createdAt))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
     }
 
     private sealed class BrokenClock(Exception broken) : TimeProvider
