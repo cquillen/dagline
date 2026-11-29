@@ -386,7 +386,7 @@ warnings: 1
     entity 9 has no region
 ```
 
-A stopped run prints the stop, the wait for its running tasks and each task the stop cancelled. Take a task `a`; a task `job` that requires `a` and waits on an external job; a task `slow` that ignores the stop; a task `tidy` that requires `job`; and a task `report` that runs after `job`. With the default grace period of 30 seconds, a stop while `job` waits prints:
+A stopped run prints the stop, the wait for its running tasks, each task the stop cancelled and the tasks it never reached. Take a task `a`; a task `job` that requires `a` and waits on an external job; a task `slow` that ignores the stop; a task `tidy` that requires `job`; and a task `report` that runs after `job`. With the default grace period of 30 seconds, a stop while `job` waits prints:
 
 ```text
 2026-11-11T04:12:00Z run started: 5 tasks
