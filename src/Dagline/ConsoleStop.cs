@@ -3,8 +3,9 @@ using System.Runtime.InteropServices;
 namespace Dagline;
 
 /// <summary>
-/// The console's cancel key and SIGTERM, hooked to a <see cref="Run"/>, so that Ctrl+C drains the run and a second Ctrl+C or a
-/// termination request from the operating system stops it. Hook it once the run has started, and dispose it when the run has ended.
+/// The console's cancel key and SIGTERM, hooked to a <see cref="Run"/>, so that each Ctrl+C takes the run one step on, from a
+/// drain to a stop, and a termination request from the operating system stops it. Hook it once the run has started, and dispose it
+/// when the run has ended.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -13,29 +14,35 @@ namespace Dagline;
 /// operating system would, and nothing has started that a drain could let finish.
 /// </para>
 /// <para>
-/// The first Ctrl+C asks the run to drain, as <see cref="Run.Drain"/> does: the run starts nothing more and lets its running tasks
-/// finish. The second Ctrl+C asks it to stop, as <see cref="Run.Stop"/> does: its running tasks are signalled and it waits for them
-/// for at most its grace period. A SIGTERM stops the run whether or not a drain came first, since a process manager kills the
-/// process soon after sending it. Each of these is swallowed, so the process lives on and the run returns its result as usual.
-/// Each only posts to the run, so none of the run's work happens on the console's handler thread.
+/// The hook escalates one step from where the run is. A Ctrl+C on a run with no drain applied asks it to drain, as
+/// <see cref="Run.Drain"/> does: the run starts nothing more and lets its running tasks finish. A Ctrl+C on a run with a drain
+/// applied, whoever asked for it, the hook or the app through <see cref="Run.Drain"/>, asks it to stop, as <see cref="Run.Stop"/>
+/// does: its running tasks are signalled and it waits for them for at most its grace period. So two presses on an undrained run
+/// drain and then stop it, and one press on a run the app has drained stops it. A SIGTERM stops the run whether or not a drain
+/// came first, since a process manager kills the process soon after sending it. Each of these is swallowed, so the process lives
+/// on and the run returns its result as usual. Each only posts to the run, so none of the run's work happens on the console's
+/// handler thread.
 /// </para>
 /// <para>
-/// Once the hook has stopped the run, a further Ctrl+C or SIGTERM asks nothing more and is not swallowed, so the operating system
-/// ends the process as it would with no hook at all. This is the way out of an app that hangs, even after a stop. A process ended
-/// this way leaves its journal as a killed process does, and a display gets no chance to restore the terminal.
+/// Where the run is comes from its <see cref="Run.Current"/> snapshot, <see cref="Snapshot.Drain"/> and
+/// <see cref="Snapshot.Stop"/>, together with what the hook itself has asked for. A drain or stop the hook asked for counts at
+/// once, before the run has applied it, so two quick presses still drain and then stop. One the app asked for counts once the run
+/// has applied it, which is very soon after the app's call.
+/// </para>
+/// <para>
+/// Once a stop is applied, whoever asked for it, the hook, the app through <see cref="Run.Stop"/> or the cancellation of the
+/// run's token, a further Ctrl+C or SIGTERM asks nothing more and is not swallowed, so the operating system ends the process as
+/// it would with no hook at all. This holds for a stop the app made itself too: a press on a run the app stopped goes to the
+/// operating system. This is the way out of an app that hangs, even after a stop. A process ended this way leaves its journal as
+/// a killed process does, and a display gets no chance to restore the terminal.
 /// </para>
 /// <para>
 /// The hook listens to the console's cancel key event, <see cref="Console.CancelKeyPress"/>, and to SIGTERM through
 /// <see cref="PosixSignalRegistration"/>, and nothing else: no other key and no other process signal. There is no option to
 /// leave SIGTERM unhooked. Of the cancel key event it handles Ctrl+C alone. Ctrl+Break, which raises the same event, is left
-/// as it is: it is not counted, not swallowed and asks nothing, so it ends the process as it would with no hook. On
+/// as it is: it is not swallowed and asks nothing, so it ends the process as it would with no hook. On
 /// Windows, .NET raises SIGTERM for a shutdown or logoff, and Windows ends the process after a short while however the signal
 /// is handled. On a platform where .NET cannot hook SIGTERM, the hook listens to Ctrl+C alone.
-/// </para>
-/// <para>
-/// The hook counts its own Ctrl+C presses, so a <see cref="Run.Drain"/> the app makes itself does not make the next Ctrl+C a
-/// stop, and a stop the app makes itself, by <see cref="Run.Stop"/> or the run's token, does not make the next Ctrl+C go
-/// unswallowed.
 /// </para>
 /// <para>
 /// An app with a trigger of its own, such as a file appearing or a timer, needs no hook: it calls <see cref="Run.Drain"/> or
@@ -55,7 +62,7 @@ public sealed class ConsoleStop : IDisposable
     private readonly Run _run;
     private readonly Lock _gate = new();
 
-    private int _presses;
+    private bool _drained;
     private bool _stopped;
     private bool _disposed;
     private PosixSignalRegistration? _terminate;
@@ -66,10 +73,11 @@ public sealed class ConsoleStop : IDisposable
     }
 
     /// <summary>Hooks the console's cancel key and SIGTERM to <paramref name="run"/>.</summary>
-    /// <param name="run">The run that the first Ctrl+C drains and that a second Ctrl+C or a SIGTERM stops.</param>
+    /// <param name="run">The run that a Ctrl+C drains, or stops once it has a drain applied, and that a SIGTERM stops.</param>
     /// <returns>The hook, hooked until it is disposed.</returns>
     /// <remarks>
-    /// Each call makes a new hook. Two hooked at once would each count every Ctrl+C and SIGTERM, so hook one at a time. A hook
+    /// Each call makes a new hook. Two hooked at once would each act on every Ctrl+C and SIGTERM, so one press would drain the
+    /// run through one hook and stop it through the other: hook one at a time. A hook
     /// left in place once its run has ended still swallows the presses it would act on, which then change nothing.
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="run"/> is <see langword="null"/>.</exception>
@@ -124,7 +132,7 @@ public sealed class ConsoleStop : IDisposable
     /// </summary>
     internal static ConsoleStop Unhooked(Run run) => new(run);
 
-    /// <summary>Applies a Ctrl+C: the first drains the run, and the second stops it.</summary>
+    /// <summary>Applies a Ctrl+C: it drains a run with no drain applied, and stops one with a drain applied.</summary>
     /// <returns>Whether it is swallowed: whether it drained or stopped, rather than finding the hook no longer listening.</returns>
     internal bool CtrlCPressed()
     {
@@ -135,13 +143,14 @@ public sealed class ConsoleStop : IDisposable
                 return false;
             }
 
-            if (++_presses == 1)
+            if (IsDrained)
             {
-                _run.Drain();
+                StopTheRun();
             }
             else
             {
-                StopTheRun();
+                _drained = true;
+                _run.Drain();
             }
 
             return true;
@@ -165,7 +174,10 @@ public sealed class ConsoleStop : IDisposable
     }
 
     // Read under the gate, so that a press racing Dispose is either applied or left to the operating system, never both.
-    private bool IsListening => !_disposed && !_stopped;
+    // The hook's own requests count before the run has applied them, so that two quick presses still drain then stop.
+    private bool IsListening => !_disposed && !_stopped && _run.Current.Stop is null;
+
+    private bool IsDrained => _drained || _run.Current.Drain is not null;
 
     private void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs pressed)
     {
