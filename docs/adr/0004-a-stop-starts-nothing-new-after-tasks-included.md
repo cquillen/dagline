@@ -22,4 +22,4 @@ After a stop the run waits a grace period, 30 seconds by default, for its runnin
 - One thing a task left behind does is not ignored: a checkpoint save throws. A save must never look as though it worked when nothing was written (see ADR 0006). A save made during the grace period, before the task is recorded as cancelled, succeeds.
 - The grace period may be zero, to return at once, or unlimited, to wait for every running task however long it takes.
 - A drain or a stop that arrives before anything has started starts nothing, and the run outcome is stopped.
-- The core hooks no Ctrl+C and no process signal unless the app calls `ConsoleStop.Hook`, which turns the first Ctrl+C into a drain and a second Ctrl+C or SIGTERM into a stop. A drain or a stop arrives from outside.
+- The core hooks no Ctrl+C and no process signal unless the app calls `ConsoleStop.Hook`, which turns a Ctrl+C on a run with no drain applied into a drain, a Ctrl+C on a draining run, whoever asked for the drain, into a stop, and a SIGTERM into a stop. A drain or a stop arrives from outside.
