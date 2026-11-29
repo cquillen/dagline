@@ -5,8 +5,9 @@ namespace Dagline;
 /// change means for the counts the task is in, a move of its status or the begin or end of its wait.
 /// </summary>
 /// <remarks>
-/// The move and the wait are read from the event, not stored beside it: a change is made for every report, and a wider one cost
-/// the HeldByOneSmallLimit benchmark about 20% in time, with Gen2 collections it otherwise has none of, at the same allocation.
+/// The move and the wait are read from the event, not stored beside it: a change is made for every report, and with them stored
+/// the HeldByOneSmallLimit benchmark fell far more often into its slow mode, about a fifth slower with Gen2 collections, at the
+/// same allocation.
 /// </remarks>
 /// <param name="Task">
 /// The task as a snapshot shows it just after the change, when the change built it; <see langword="null"/> when the change's
