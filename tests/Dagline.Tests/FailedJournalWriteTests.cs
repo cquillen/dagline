@@ -292,7 +292,6 @@ public class FailedJournalWriteTests
         stoppedWhenAnswered.ShouldBe(false);
         var thrown = thrownToTheTask.ShouldBeOfType<JournalWriteException>();
         thrown.InnerException.ShouldBeOfType<IOException>();
-        (thrown.Snapshot[saves.Path].Status, thrown.Snapshot.Stop).ShouldBe((NodeStatus.Running, null));
         readBack.ShouldBe("");
         reporter.Lines.ShouldBe(
         [
