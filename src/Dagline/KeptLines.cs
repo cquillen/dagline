@@ -1,0 +1,37 @@
+namespace Dagline;
+
+/// <summary>
+/// A task's warnings, or its detail lines, as the run keeps them: the first <see cref="Kept"/>, each one line, and a count of
+/// those beyond them. The one home of the rule that keeps the first lines of a kind and counts the rest.
+/// </summary>
+/// <param name="Lines">The lines kept, in the order they were added: never more than <see cref="Kept"/>.</param>
+/// <param name="Omitted">How many lines were added beyond those kept, and so only counted.</param>
+internal readonly record struct KeptLines(IReadOnlyList<string> Lines, int Omitted)
+{
+    /// <summary>How many warnings, and separately how many detail lines, are kept for one task. The rest are counted.</summary>
+    public const int Kept = 100;
+
+    /// <summary>No lines kept and none counted.</summary>
+    public static KeptLines None { get; } = new([], 0);
+
+    /// <summary>How many lines were added: those kept and those only counted.</summary>
+    public int Count => Lines.Count + Omitted;
+
+    /// <summary>Whether as many lines are kept as ever will be, so that any more are only counted.</summary>
+    public bool IsFull => Lines.Count >= Kept;
+
+    /// <summary>How many of <paramref name="adding"/> lines are kept, when <paramref name="keptSoFar"/> already are.</summary>
+    public static int HowManyFit(int keptSoFar, int adding) => Math.Min(adding, Kept - keptSoFar);
+
+    /// <summary>These lines with <paramref name="lines"/> added after them, as many as fit, and the rest counted.</summary>
+    /// <param name="lines">Lines already split, each one line.</param>
+    public KeptLines With(IReadOnlyList<string> lines)
+    {
+        var fit = HowManyFit(Lines.Count, lines.Count);
+
+        return new([.. Lines, .. lines.Take(fit)], Omitted + lines.Count - fit);
+    }
+
+    /// <summary>These lines with <paramref name="more"/> lines more counted beyond those kept.</summary>
+    public KeptLines WithMoreOmitted(int more) => this with { Omitted = Omitted + more };
+}

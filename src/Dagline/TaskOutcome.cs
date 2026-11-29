@@ -38,7 +38,9 @@ internal sealed record TaskOutcome
     /// <summary>The message that replaces the task's own, or <see langword="null"/> to keep the task's.</summary>
     public string? ReplacingMessage { get; private init; }
 
-    /// <summary>The detail lines added after the task's own when <see cref="ReplacingMessage"/> replaces its message.</summary>
+    /// <summary>
+    /// The detail lines added after the task's own when <see cref="ReplacingMessage"/> replaces its message, already split, each one line.
+    /// </summary>
     public IReadOnlyList<string> AddedDetail { get; private init; } = [];
 
     /// <summary>
@@ -58,7 +60,7 @@ internal sealed record TaskOutcome
             Failure = FailureKind.Unexpected,
             EndedByCancellation = exception is OperationCanceledException,
             ReplacingMessage = Read(exception, static escaped => escaped.Message) ?? type,
-            AddedDetail = Read(exception, static escaped => escaped.StackTrace) is { } trace ? [type, trace] : [type],
+            AddedDetail = Read(exception, static escaped => escaped.StackTrace) is { } trace ? [type, .. LineBreaks.Lines(trace)] : [type],
         };
     }
 
