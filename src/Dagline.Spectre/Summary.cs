@@ -81,8 +81,21 @@ internal static class Summary
             :
             [
                 Heading("Cancelled", snapshot.Cancelled.Count),
-                .. snapshot.Cancelled.Select(task => StatusMark.For(NodeStatus.Cancelled, glyphs).Before(task.Path, task.Message, glyphs)),
+                .. snapshot.Cancelled.Select(task => StatusMark.For(NodeStatus.Cancelled, glyphs).Before(task.Path, CancelledNote(task, glyphs), glyphs)),
             ];
+
+    /// <summary>
+    /// How far a cancelled task got, then its message, as many of the two as it has. <see langword="null"/> when it has neither.
+    /// </summary>
+    private static string? CancelledNote(NodeSnapshot task, Glyphs glyphs)
+    {
+        string[] facts =
+        [
+            .. Progress(task, glyphs) is { } progress ? [$"got to {progress}"] : Array.Empty<string>(),
+            .. task.Message is { } message ? [message] : Array.Empty<string>(),
+        ];
+        return facts.Length == 0 ? null : string.Join($" {glyphs.Separator} ", facts);
+    }
 
     /// <summary>
     /// The total and how many tasks have any, then each task with warnings added in this run, with those it kept beneath it,

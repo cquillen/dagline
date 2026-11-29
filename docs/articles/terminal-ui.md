@@ -194,7 +194,7 @@ In order:
 2. The count per status, with earlier successes in brackets, and the warnings.
 3. How many tasks a stopped run never reached.
 4. **Failures**, in declaration order: the kind, when the task failed, how long it ran and how far it got; its message; its detail lines, and how many more were counted but not kept; and what it blocked, named by the roots of the cascade, with the number of tasks beneath a root that is a group, as in `finish (1)`.
-5. **Cancelled** tasks, each with its message if it has one, such as `still running when the run stopped waiting` for a task the run let go of.
+5. **Cancelled** tasks, each with how far it got and its message, when it has them, as in `■ load  got to loading entities, 17 of 40 · still running when the run stopped waiting` for a task the run let go of. How far it got is its last status text and count, worded as for a failure.
 6. **Warnings**: the total and how many tasks have any, then each task with warnings added in this run, its kept warnings beneath it and how many more were not kept, and one line for the warnings on earlier successes, which an earlier run's summary listed.
 7. For a run with a journal: how many tasks a run that continues it has left, the earlier successes set aside to run again, and how many journal paths are not in the graph.
 

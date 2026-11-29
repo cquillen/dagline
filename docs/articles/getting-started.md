@@ -154,7 +154,7 @@ Run stopped  5s · journal 20261111T041200Z-a3f9c2 · run 1
 ✓ 1 succeeded  ■ 1 cancelled
 
 Cancelled (1)
-■ shard-1/store
+■ shard-1/store  got to storing entities, 20 of 40
 
 A run that continues journal 20261111T041200Z-a3f9c2 has 1 task left to run.
 ```
