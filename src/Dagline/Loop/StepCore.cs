@@ -661,7 +661,7 @@ internal sealed class StepCore
         {
             GiveBackTheSlotsOf(task);
             _running.Remove(task.Position);
-            Apply(task, InstanceOf(task).StayReady(_now));
+            Apply(task, InstanceOf(task).StayReady());
             _ready.Add(task.Position);
         }
 
@@ -969,7 +969,10 @@ internal sealed class StepCore
         }
     }
 
-    /// <summary>Records a task as it is after a change to its instance, for the next snapshot, and tells the roll-up of the change.</summary>
+    /// <summary>
+    /// Records a task as it is after a change to its instance, for the next snapshot, and tells the roll-up what the change means
+    /// for the counts: its move of status or its wait's begin or end, if either, then the task's warning count, after every change.
+    /// </summary>
     private void Apply(BuiltTask task, TaskChange change)
     {
         if (change.Task is { } node)
@@ -981,7 +984,17 @@ internal sealed class StepCore
             _snapshots.Record(task.Position);
         }
 
-        _rollUp.TaskChanged(task, change.Event, InstanceOf(task).WarningCount);
+        if (change.Move is { } move)
+        {
+            _rollUp.TaskMoved(task, move.From, move.To);
+        }
+
+        if (change.WaitBegan is { } began)
+        {
+            _rollUp.TaskWaitChanged(task, began);
+        }
+
+        _rollUp.WarningCountIs(task, InstanceOf(task).WarningCount);
     }
 
     /// <summary>Publishes an event now, with what has changed in the snapshot since the last event.</summary>
