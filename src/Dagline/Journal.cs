@@ -17,6 +17,9 @@ namespace Dagline;
 /// </remarks>
 public abstract class Journal
 {
+    /// <summary>What a journal's entries survive when its choice names no durability: they are flushed to the disk.</summary>
+    internal const JournalDurability DefaultDurability = JournalDurability.FlushedToDisk;
+
     private protected Journal()
     {
     }
@@ -58,7 +61,7 @@ public abstract class Journal
     /// <exception cref="ArgumentNullException"><paramref name="directory"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="directory"/> is empty or only white space.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="durability"/> is not a member of <see cref="JournalDurability"/>.</exception>
-    public static Journal New(string directory, string? description = null, JournalDurability durability = JournalDurability.FlushedToDisk)
+    public static Journal New(string directory, string? description = null, JournalDurability durability = DefaultDurability)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         ThrowIfUndefined(durability);
@@ -110,7 +113,7 @@ public abstract class Journal
     /// never name a file outside the directory.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="durability"/> is not a member of <see cref="JournalDurability"/>.</exception>
-    public static Journal Continue(string directory, string id, JournalDurability durability = JournalDurability.FlushedToDisk)
+    public static Journal Continue(string directory, string id, JournalDurability durability = DefaultDurability)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         ThrowIfUndefined(durability);
