@@ -407,9 +407,12 @@ cancelled: 2
   job at 2026-11-11T04:13:40Z after 1m39s
   slow at 2026-11-11T04:14:10Z after 2m10s
     message: still running when the run stopped waiting
+not reached: 2
+  tidy
+  report
 ```
 
-`job` ended because of the stop. `slow` was still running when the grace period was over, so the run let go of it. `tidy` and `report` were never reached: `tidy` stays pending, since a cancelled task never blocks, and `report` became ready and was not started.
+`job` ended because of the stop. `slow` was still running when the grace period was over, so the run let go of it. `tidy` and `report` were never reached, so the summary lists them under `not reached`: `tidy` stays pending, since a cancelled task never blocks, and `report` became ready and was not started.
 
 A run on a [journal](journals.md) names it, and says what it kept from earlier runs. Take a first run with the description `all shards` and the tasks `a` (it succeeded with a warning), `b` (it failed), `report` (after `b`; it succeeded), `old` (it failed) and `gone` (it succeeded). A second run continues it with a graph of `a`, `b` and `report`, and `b` now succeeds. `a` is an earlier success, `report` is set aside because `b` runs again, and `old` and `gone` are journal paths the graph no longer has, one of them not succeeded. The second run prints:
 
@@ -480,17 +483,18 @@ What to know about them:
 The summary follows the `run ended` line and has no timestamps. A section with nothing in it is left out, so a complete run with no journal and no warnings ends with the counts alone.
 
 1. **The journal**: on a run with a journal, `journal:` and the same text as the line after `run started`. After a failed journal write a line follows it: `unrecorded: the journal is missing some of what this run did`, or, when only the run's end could not be written, `the run's end is not recorded: the journal lists this run as died`.
-2. **The counts**: `tasks:` and the count of tasks per status. The tasks a stopped run never reached are counted here as pending and ready, and are not listed anywhere else.
+2. **The counts**: `tasks:` and the count of tasks per status. The tasks a drained or stopped run never reached are counted here as pending and ready.
 3. **The failures**: `failed:` and the number of failed tasks, then each of them in declaration order. The first line of a failure has the path, the kind of failure (`reported` or `unexpected`), when the task failed and how long it had run. Beneath it, each only when there is something to show:
    - `progress:` the progress the task had reported when it failed. It reads `<text>`, `<count>`, `<count> of <total>`, or the text and the count joined by a comma. It is always one line: a line break in the status text is printed as a space.
    - `message:` its message.
    - `detail:` its detail lines, one to a line.
    - `blocked <n> tasks:` what the failure blocked, named by its roots: the highest nodes whose every task it blocked. A failure that blocked every task beneath a group names that one group.
 4. **The cancelled tasks**: `cancelled:` and the number of cancelled tasks, then each of them in declaration order, in the shape of a failure without its kind: the path, when the task was cancelled and how long it had run, then its `progress:`, `message:` and `detail:` lines, each only when there is something to show. A cancelled task blocks nothing, so it has no `blocked` line.
-5. **The warnings**: `warnings:` and the number of warnings of every task in the graph, kept or not, then each task that added any in this run, in declaration order, with the warnings that were kept beneath it. The warnings of earlier successes were listed by the run that added them, so they are one line after those: `from earlier runs, not listed again: <n> on <m> tasks`. They stay on each node in the snapshot.
-6. **What is left**: on a run with a journal, `left for a later run: <n> tasks`, the tasks that have not succeeded. A complete run has none.
-7. **The set-asides**: `set aside:` and the number of tasks whose earlier success was set aside, then each path.
-8. **The journal paths not in the graph**: `journal paths not in graph: <n> (<m> not succeeded)`.
+5. **The tasks not reached**: on a run that was drained or stopped, `not reached:` and the number of tasks the run never started, then each path in declaration order. These are the tasks of <xref:Dagline.Snapshot.NeverReached>, still pending or ready, which a later run has left to do.
+6. **The warnings**: `warnings:` and the number of warnings of every task in the graph, kept or not, then each task that added any in this run, in declaration order, with the warnings that were kept beneath it. The warnings of earlier successes were listed by the run that added them, so they are one line after those: `from earlier runs, not listed again: <n> on <m> tasks`. They stay on each node in the snapshot.
+7. **What is left**: on a run with a journal, `left for a later run: <n> tasks`, the tasks that have not succeeded. A complete run has none.
+8. **The set-asides**: `set aside:` and the number of tasks whose earlier success was set aside, then each path.
+9. **The journal paths not in the graph**: `journal paths not in graph: <n> (<m> not succeeded)`.
 
 ### The writer and the clock
 
