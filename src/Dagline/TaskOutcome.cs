@@ -20,11 +20,11 @@ internal sealed record TaskOutcome
     public static TaskOutcome Cancelled { get; } = new(NodeStatus.Cancelled);
 
     /// <summary>
-    /// The outcome of a task still running when the run stopped waiting for it after a stop: cancelled, with a message that says so
+    /// The outcome of a task still running when the grace period ended after a stop: cancelled, with a message that says so
     /// in place of any message the task set.
     /// </summary>
     public static TaskOutcome LeftBehind { get; }
-        = new(NodeStatus.Cancelled) { ReplacingMessage = "still running when the run stopped waiting" };
+        = new(NodeStatus.Cancelled) { ReplacingMessage = "still running when the grace period ended" };
 
     public NodeStatus Status { get; }
 

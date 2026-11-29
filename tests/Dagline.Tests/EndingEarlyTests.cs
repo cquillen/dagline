@@ -206,7 +206,7 @@ public class EndingEarlyTests
         result.Snapshot.Drain.ShouldBeNull();
         result.Snapshot.Stop!.Deadline.ShouldBe(_runStart.AddSeconds(30));
         result.Snapshot.Ended.ShouldBe(_runStart.AddSeconds(30));
-        result.Snapshot[NodePath.Parse("prepare")].Message.ShouldBe("still running when the run stopped waiting");
+        result.Snapshot[NodePath.Parse("prepare")].Message.ShouldBe("still running when the grace period ended");
     }
 
     [Test]

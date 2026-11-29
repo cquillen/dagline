@@ -289,7 +289,7 @@ A task cannot see a drain. The run starts nothing new and waits for the running 
 
 After a stop, the run waits for its running tasks for at most the grace period, and only the grace period running out ends that wait: see [The grace period](running-and-stopping.md#the-grace-period). A task still running when it runs out is recorded as **cancelled** and the run **lets go** of it: `RunAsync` returns while its body may still be running.
 
-Such a task has the message `still running when the run stopped waiting`, in place of any message it set. It keeps its warnings, detail lines and frozen progress, and is listed in `Snapshot.Cancelled` like any other cancelled task. If it was waiting, its wait ends just before it is cancelled.
+Such a task has the message `still running when the grace period ended`, in place of any message it set. It keeps its warnings, detail lines and frozen progress, and is listed in `Snapshot.Cancelled` like any other cancelled task. If it was waiting, its wait ends just before it is cancelled.
 
 Its body may go on, but nothing it does changes the run:
 
