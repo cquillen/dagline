@@ -8,14 +8,10 @@ public class HeaderTests
     public async Task The_header_shows_no_journal_the_counts_apart_and_the_max_running_tasks_with_the_held_tasks()
     {
         var a = new PausedBody();
-        var b = new PausedBody();
+        var b = new WaitingBody("job 7");
         var builder = new GraphBuilder();
         var first = builder.Task("a", a.Body);
-        builder.Task("b", async context =>
-        {
-            using var wait = context.BeginWaiting("job 7");
-            await b.Body(context);
-        });
+        builder.Task("b", b.Body);
         builder.Task("c", _ => Task.CompletedTask).Requires(first);
         builder.Task("d", _ => Task.CompletedTask);
         var options = new RunOptions { Journal = Journal.None, MaxRunningTasks = 2 };

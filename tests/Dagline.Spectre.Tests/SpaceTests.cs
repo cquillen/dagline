@@ -107,13 +107,9 @@ public class SpaceTests
             work.Task($"w{i}", body.Body);
         }
 
-        var waited = new PausedBody();
-        bodies.Add(waited);
-        builder.Group("wait").Task("a1", async context =>
-        {
-            using var job = context.BeginWaiting("job");
-            await waited.Body(context);
-        });
+        var waited = new WaitingBody("job");
+        bodies.Add(waited.Paused);
+        builder.Group("wait").Task("a1", waited.Body);
         for (var i = 1; i <= 6; i++)
         {
             builder.Task($"p{i}", _ => Task.CompletedTask).After(work);
@@ -187,13 +183,9 @@ public class SpaceTests
                 var wait = builder.Group("wait");
                 for (var i = 1; i <= waiting; i++)
                 {
-                    var body = new PausedBody();
-                    bodies.Add(body);
-                    wait.Task($"a{i}", async context =>
-                    {
-                        using var job = context.BeginWaiting("job");
-                        await body.Body(context);
-                    });
+                    var body = new WaitingBody("job");
+                    bodies.Add(body.Paused);
+                    wait.Task($"a{i}", body.Body);
                 }
             }
 
