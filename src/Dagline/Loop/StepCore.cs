@@ -330,8 +330,9 @@ internal sealed class StepCore
 
     /// <summary>
     /// The run's start is written: it is published, then each node already settled tells its dependents, the tasks whose
-    /// dependencies are all met become ready, the groups settled so far are announced, a stop already asked for is applied, and
-    /// the ready tasks that fit start.
+    /// dependencies are all met become ready, the groups settled so far are announced, and the ready tasks that fit start. A stop
+    /// asked for before the start is applied in their place, through <see cref="Stop"/> like any later stop: nothing is running
+    /// yet, so the run ends.
     /// </summary>
     private void AfterTheRunStartIsWritten()
     {
@@ -358,7 +359,8 @@ internal sealed class StepCore
         AnnounceSettledGroups(_rollUp.TakeSettled());
         if (_stoppedBeforeTheStart)
         {
-            ApplyStop(StopRequester.App);
+            Stop(StopRequester.App);
+            return;
         }
 
         StartWhatFits();
@@ -849,7 +851,7 @@ internal sealed class StepCore
         _effects.Add(Effect.SignalTheTasks);
         if (!NothingIsRunning && !GracePeriodRules.IsUnlimited(_gracePeriod) && _gracePeriod > TimeSpan.Zero)
         {
-            _effects.Add(Effect.StartGracePeriod);
+            _effects.Add(Effect.StartGracePeriod(_gracePeriod));
         }
 
         Publish(new StopRequested(_now, by, _gracePeriod));
