@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
@@ -65,7 +66,7 @@ public class GroupTests
     }
 
     [Test]
-    public async Task A_group_is_ready_while_every_task_beneath_it_is_held_ready_by_reaching_the_max_running_tasks()
+    public void A_group_is_ready_while_every_task_beneath_it_is_held_ready_by_reaching_the_max_running_tasks()
     {
         var prepare = new PausedBody();
         var builder = new GraphBuilder();
@@ -73,14 +74,13 @@ public class GroupTests
         var held = builder.Group("shard-1");
         held.Task("load", _ => Task.CompletedTask);
         held.Group("tenant-a").Task("verify", _ => Task.CompletedTask);
-        var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, MaxRunningTasks = 1, Reporters = [reporter] });
-        var source = await reporter.Source;
-        await prepare.Started;
-        var prepareRunning = source.Current;
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, MaxRunningTasks = 1 });
+        run.Pump();
+        prepare.Started.IsCompleted.ShouldBeTrue();
+        var prepareRunning = run.Run.Current;
         prepare.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.Zero);
 
         prepareRunning[NodePath.Parse("shard-1/load")].Status.ShouldBe(NodeStatus.Ready);
         prepareRunning[held.Path].Status.ShouldBe(NodeStatus.Ready);

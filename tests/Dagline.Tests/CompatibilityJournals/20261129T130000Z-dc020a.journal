@@ -1,0 +1,7 @@
+{"entry":"header","version":1,"id":"20261129T130000Z-dc020a","created":"2026-11-29T13:00:00+00:00","description":"download and unpack"}
+{"entry":"runStarted","time":"2026-11-29T13:00:00+00:00","user":"operator","machine":"build-host","cap":16,"limits":{},"pathsNotInGraph":0,"pathsNotInGraphUnsucceeded":0}
+{"entry":"taskStarted","path":"download","time":"2026-11-29T13:00:00+00:00"}
+{"entry":"taskSettled","path":"download","time":"2026-11-29T13:00:01+00:00","status":"Succeeded","detail":[],"detailOmitted":0,"warnings":[],"warningsOmitted":0,"message":"downloaded 4 files"}
+{"entry":"taskStarted","path":"unpack","time":"2026-11-29T13:00:01+00:00"}
+{"entry":"checkpointSaved","path":"unpack","time":"2026-11-29T13:00:02+00:00","text":"chunk-9"}
+{"entry":"taskSettled","path":"unpack","time":"2026-11-29T13:00:03+00:00","status":"Succee
