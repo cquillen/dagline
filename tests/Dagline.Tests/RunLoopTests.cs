@@ -341,7 +341,7 @@ public class RunLoopTests
     public void A_reporter_wait_timer_that_throws_as_it_is_disposed_is_let_go_of_and_the_run_ends_with_its_result()
     {
         var clock = new CountingClock { TimersThrowWhenDisposed = true };
-        var behind = new HeldReporter();
+        var behind = RecordingReporter.HeldAt("run started");
         var run = ScriptedRun.Start(Chain(), new RunOptions { Journal = Journal.None, Reporters = [behind], TimeProvider = clock });
         run.Pump();
         behind.Lines.ShouldBe(["run started"]);
@@ -452,22 +452,6 @@ public class RunLoopTests
         {
             Reads++;
             return Reads == FailAtRead ? throw new InvalidOperationException(Failure) : First.AddSeconds(Reads - 1);
-        }
-    }
-
-    /// <summary>A reporter held at its first event until the test releases it, its call resuming on the scripted run's pump.</summary>
-    private sealed class HeldReporter : IReporter
-    {
-        private readonly TaskCompletionSource _released = new();
-
-        public List<string> Lines { get; } = [];
-
-        public void Release() => _released.SetResult();
-
-        public async ValueTask OnEventAsync(RunEvent runEvent, Snapshot snapshot, CancellationToken cancellationToken)
-        {
-            Lines.Add(EventLine.Describe(runEvent));
-            await _released.Task;
         }
     }
 

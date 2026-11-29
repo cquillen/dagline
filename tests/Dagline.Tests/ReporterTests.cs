@@ -12,7 +12,7 @@ public class ReporterTests
         var builder = new GraphBuilder();
         var prepare = builder.Task("prepare", _ => Task.CompletedTask);
         builder.Task("publish", _ => Task.CompletedTask).Requires(prepare);
-        var paused = new PausedReporter();
+        var paused = RecordingReporter.HeldAt("run started", honoursToken: true);
         var watching = new RecordingReporter();
 
         var run = ScriptedRun.Start(
@@ -22,7 +22,9 @@ public class ReporterTests
         var watchedWhilePaused = watching.Lines;
         var handedWhilePaused = paused.Lines;
         var returnedWhilePaused = run.Run.Result.IsCompleted;
-        var result = ReleaseAndFinish(run, paused);
+        paused.Release();
+        run.Pump();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         watchedWhilePaused.ShouldBe(
@@ -211,7 +213,7 @@ public class ReporterTests
         var builder = new GraphBuilder();
         var prepare = builder.Task("prepare", _ => Task.CompletedTask);
         builder.Task("publish", _ => Task.CompletedTask).Requires(prepare);
-        var behind = new PausedReporter();
+        var behind = RecordingReporter.HeldAt("run started", honoursToken: true);
         var watching = new RecordingReporter();
 
         var run = ScriptedRun.Start(
@@ -221,7 +223,9 @@ public class ReporterTests
         watching.Events[^1].ShouldBeOfType<RunEnded>();
         behind.Lines.ShouldBe(["run started"]);
         run.Run.Result.IsCompleted.ShouldBeFalse();
-        ReleaseAndFinish(run, behind);
+        behind.Release();
+        run.Pump();
+        run.Finish(TimeSpan.Zero);
 
         behind.Lines.Zip(behind.Snapshots, (line, snapshot) => $"{line} | {Describe(snapshot)}").ShouldBe(
         [
@@ -249,7 +253,7 @@ public class ReporterTests
         var builder = new GraphBuilder();
         var prepare = builder.Task("prepare", _ => Task.CompletedTask);
         builder.Task("publish", _ => Task.CompletedTask).Requires(prepare);
-        var behind = new PausedReporter();
+        var behind = RecordingReporter.HeldAt("run started", honoursToken: true);
         var watching = new RecordingReporter();
 
         var run = ScriptedRun.Start(
@@ -261,7 +265,9 @@ public class ReporterTests
         var handedWithIt = behind.Snapshots;
         var current = handed[0].ShouldBeOfType<RunStarted>().Source.Current;
         var returnedWhileBehind = run.Run.Result.IsCompleted;
-        var result = ReleaseAndFinish(run, behind);
+        behind.Release();
+        run.Pump();
+        var result = run.Finish(TimeSpan.Zero);
 
         returnedWhileBehind.ShouldBeFalse();
         handed.Count.ShouldBe(1);
@@ -359,17 +365,6 @@ public class ReporterTests
     /// Keeps a line for every event it is handed, and fails on the event whose line is <paramref name="failsOn"/>
     /// in the way <paramref name="fail"/> does: by throwing, or by returning a faulted <see cref="ValueTask"/>.
     /// </summary>
-    /// <summary>Releases the paused reporter, lets it catch up with every event, and finishes the run.</summary>
-    private static RunResult ReleaseAndFinish(ScriptedRun run, PausedReporter paused)
-    {
-        paused.Release();
-
-        // The paused reporter awaits its release through WaitAsync with a cancellable token, so its call resumes on the thread pool
-        // before it comes back to the pump: the one wait here is for that hop, and the run then finishes with no more waiting.
-        run.PumpUntil(_ => run.Run.Result.IsCompleted, TimeSpan.FromSeconds(30)).ShouldBeTrue();
-        return run.Finish(TimeSpan.Zero);
-    }
-
     private sealed class FailingReporter(string failsOn, Func<ValueTask> fail) : IReporter
     {
         private readonly Lock _gate = new();
