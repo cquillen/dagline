@@ -28,7 +28,13 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     private bool _failureReported;
     private int _openWaitingScopes;
 
-    private Outcome _outcome = Outcome.None;
+    // The outcome's parts, held as fields and made into one Outcome only for a snapshot: an instance lives as long as its run, and
+    // one that held an Outcome replaced with each report would point from a long-lived object at a new one each time.
+    private string? _message;
+    private KeptLines _detail = KeptLines.None;
+    private KeptLines _warnings = KeptLines.None;
+    private FailureKind? _failure;
+    private NodePath? _blockedBy;
     private int _warningsBeyondKeptTaken;
     private int _detailBeyondKeptTaken;
     private string? _statusText;
@@ -52,24 +58,24 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     /// The instance of a task that begins the run as an earlier success: succeeded, with the outcome and settle time an earlier run
     /// recorded, and no start time. Its status never changes, so it makes no change and no event in this run.
     /// </summary>
-    public static TaskInstance EarlierSuccess(BuiltTask task, TaskSettledEntry recorded) => new(task)
+    public static TaskInstance EarlierSuccess(BuiltTask task, TaskSettledEntry recorded)
     {
-        Status = NodeStatus.Succeeded,
-        _isEarlierSuccess = true,
-        _outcome = recorded.ToOutcome(),
-        _settled = recorded.Time,
-    };
+        var instance = new TaskInstance(task) { Status = NodeStatus.Succeeded, _isEarlierSuccess = true, _settled = recorded.Time };
+        instance.Take(recorded.ToOutcome());
+
+        return instance;
+    }
 
     // Each report checks this itself: a helper that took the report as a lambda cost every report a closure.
     private bool IsRunning => Status is NodeStatus.Running;
 
     /// <summary>How many warnings the task has added: those kept and those only counted.</summary>
-    public int WarningCount => _outcome.Warnings.Count;
+    public int WarningCount => _warnings.Count;
 
     /// <summary>The task as a snapshot shows it now. Each call makes a new one.</summary>
     public NodeSnapshot ToNodeSnapshot() => new(task, Status, TaskCounts.OfOneTask(Status, waiting: _waitingSince is not null, _isEarlierSuccess))
     {
-        Outcome = _outcome,
+        Outcome = CurrentOutcome(),
         StatusText = _statusText,
         Count = _count,
         Total = _total,
@@ -195,18 +201,9 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     /// <returns>Whether either count changed what the task holds.</returns>
     public bool TakeCountsBeyondKept(CountsBeyondKept counts)
     {
-        var warnings = _outcome.Warnings;
-        var detail = _outcome.Detail;
-
         // Not ||: both counts are taken, whether or not the first changed anything.
-        var changed = TakeCountBeyondKept(ref warnings, counts.Warnings, ref _warningsBeyondKeptTaken)
-            | TakeCountBeyondKept(ref detail, counts.Detail, ref _detailBeyondKeptTaken);
-        if (changed)
-        {
-            _outcome = _outcome with { Warnings = warnings, Detail = detail };
-        }
-
-        return changed;
+        return TakeCountBeyondKept(ref _warnings, counts.Warnings, ref _warningsBeyondKeptTaken)
+            | TakeCountBeyondKept(ref _detail, counts.Detail, ref _detailBeyondKeptTaken);
     }
 
     /// <summary>
@@ -237,7 +234,7 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
         }
 
         var kept = LineBreaks.OneLine(warning);
-        _outcome = _outcome with { Warnings = _outcome.Warnings.With([kept]) };
+        _warnings = _warnings.With([kept]);
 
         return new TaskChange(Task: null, new WarningAdded(now, task.Path, kept));
     }
@@ -250,7 +247,7 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
             return null;
         }
 
-        _outcome = _outcome with { Message = OneLineMessage(message) };
+        ReplaceMessage(message);
 
         return Changed();
     }
@@ -263,7 +260,7 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
             return null;
         }
 
-        _outcome = _outcome with { Detail = _outcome.Detail.With(lines) };
+        _detail = _detail.With(lines);
 
         return Changed();
     }
@@ -279,7 +276,8 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
             return null;
         }
 
-        _outcome = _outcome with { Message = OneLineMessage(message), Detail = _outcome.Detail.With(detail) };
+        ReplaceMessage(message);
+        _detail = _detail.With(detail);
         _failureReported = true;
 
         return Changed();
@@ -367,20 +365,13 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     {
         var from = MoveTo(settling.Status);
         _settled = now;
-        _outcome = settling switch
+        _failure = settling.Failure;
+        _blockedBy = settling.BlockedBy;
+        if (settling.ReplacingMessage is not null)
         {
-            { ReplacingMessage: { } replacing } => _outcome with
-            {
-                Failure = settling.Failure,
-                BlockedBy = settling.BlockedBy,
-                Message = OneLineMessage(replacing),
-                Detail = _outcome.Detail.With(settling.AddedDetail),
-            },
-
-            // A settle with nothing to add keeps the outcome as it is: for a task that reported nothing, the shared none.
-            { Failure: null, BlockedBy: null } => _outcome,
-            _ => _outcome with { Failure = settling.Failure, BlockedBy = settling.BlockedBy },
-        };
+            ReplaceMessage(settling.ReplacingMessage);
+            _detail = _detail.With(settling.AddedDetail);
+        }
 
         return Moved(from, now);
     }
@@ -409,7 +400,26 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
         return new TaskChange(moved, new TaskStatusChanged(now, moved, from, Status));
     }
 
-    private static string? OneLineMessage(string message) => LineBreaks.OneLineOrNone(message);
+    private void ReplaceMessage(string message) => _message = LineBreaks.OneLineOrNone(message);
+
+    /// <summary>
+    /// The task's outcome now, as one value for a snapshot: <see cref="Dagline.Outcome.None"/>, shared, while the task has none, as a
+    /// task that has not started has not.
+    /// </summary>
+    private Outcome CurrentOutcome()
+        => _message is null && _detail.Count == 0 && _warnings.Count == 0 && _failure is null && _blockedBy is null
+            ? Outcome.None
+            : new(_message, _detail, _warnings, _failure, _blockedBy);
+
+    /// <summary>Takes <paramref name="outcome"/> as the task's own, in place of whatever it held.</summary>
+    private void Take(Outcome outcome)
+    {
+        _message = outcome.Message;
+        _detail = outcome.Detail;
+        _warnings = outcome.Warnings;
+        _failure = outcome.Failure;
+        _blockedBy = outcome.BlockedBy;
+    }
 
     /// <summary>
     /// How a task settles: the status it settles with and what goes with that status. What the task reported about itself while it

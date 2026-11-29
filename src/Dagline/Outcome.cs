@@ -2,8 +2,9 @@ namespace Dagline;
 
 /// <summary>
 /// A task's outcome apart from its status, which the task instance holds beside it: a running task has a message, detail lines and
-/// warnings before it has a settled status. One value, owned by <see cref="TaskInstance"/>, replaced whole with each change, and
-/// passed whole to each <see cref="NodeSnapshot"/> of the task and to the <see cref="TaskSettledEntry"/> of its settle.
+/// warnings before it has a settled status. <see cref="TaskInstance"/> owns it, makes it once for each <see cref="NodeSnapshot"/> of
+/// the task, and it goes whole from the snapshot to the <see cref="TaskSettledEntry"/> of its settle and back from that entry to an
+/// earlier success.
 /// </summary>
 /// <param name="Message">The one-line message, or <see langword="null"/> for none.</param>
 /// <param name="Detail">The detail lines kept, and how many more were only counted.</param>
