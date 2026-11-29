@@ -274,4 +274,44 @@ public class SummaryTests
             "■ slow  still running when the run stopped waiting",
         ]);
     }
+
+    [Test]
+    public async Task A_cancelled_task_that_reported_progress_shows_how_far_it_got_before_its_message()
+    {
+        var copy = new StoppedBody(context =>
+        {
+            context.SetStatusText("copying entities");
+            context.SetCount(17, 40);
+            context.SetMessage("copied 17 entities");
+            context.CancellationToken.ThrowIfCancellationRequested();
+        });
+        var count = new StoppedBody(context =>
+        {
+            context.SetCount(3, 8);
+            context.CancellationToken.ThrowIfCancellationRequested();
+        });
+        var builder = new GraphBuilder();
+        builder.Task("copy", copy.Body);
+        builder.Task("count", count.Body);
+        using var stop = new CancellationTokenSource();
+
+        await using var display = await DisplayRun.StartAsync(builder.Build(), 100, 20, stop: stop.Token);
+        await copy.Started;
+        await count.Started;
+        await stop.CancelAsync();
+        display.Handled("copy: running -> cancelled");
+        display.Handled("count: running -> cancelled");
+        var summary = await display.EndAsync();
+
+        summary.ShouldBe(
+        [
+            new string('─', 100),
+            "Run stopped  0s",
+            "■ 2 cancelled",
+            "",
+            "Cancelled (2)",
+            "■ copy  got to copying entities, 17 of 40 · copied 17 entities",
+            "■ count  got to 3 of 8",
+        ]);
+    }
 }
