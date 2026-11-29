@@ -24,7 +24,7 @@ public class StepCoreEffectTests
             "publish prepare: ready -> running",
             "start prepare",
         ]);
-        Described(core, core.Apply(Input.BodyEnded(prepare, TaskOutcome.Succeeded), _now)).ShouldBe(
+        Described(core, core.Apply(Input.BodyEnded(prepare, BodyEnding.Succeeded), _now)).ShouldBe(
         [
             "publish prepare: running -> succeeded",
             "publish load: pending -> ready",
@@ -51,7 +51,7 @@ public class StepCoreEffectTests
             "publish prepare: ready -> running",
             "start prepare",
         ]);
-        Described(core, core.Apply(Input.BodyEnded(prepare, TaskOutcome.Succeeded), _now)).ShouldBe(["record settled prepare, flushed"]);
+        Described(core, core.Apply(Input.BodyEnded(prepare, BodyEnding.Succeeded), _now)).ShouldBe(["record settled prepare, flushed"]);
         Described(core, core.Apply(Input.Written(null), default)).ShouldBe(
         [
             "publish prepare: running -> succeeded",
@@ -59,7 +59,7 @@ public class StepCoreEffectTests
             "record started load, not flushed",
         ]);
         Described(core, core.Apply(Input.Written(null), default)).ShouldBe(["publish load: ready -> running", "start load"]);
-        Described(core, core.Apply(Input.BodyEnded(load, TaskOutcome.Succeeded), _now)).ShouldBe(["record settled load, flushed"]);
+        Described(core, core.Apply(Input.BodyEnded(load, BodyEnding.Succeeded), _now)).ShouldBe(["record settled load, flushed"]);
         Described(core, core.Apply(Input.Written(null), default)).ShouldBe(
         [
             "publish load: running -> succeeded",
@@ -88,7 +88,7 @@ public class StepCoreEffectTests
         core.Apply(Input.Written(null), default);
         Described(core, core.Apply(Input.Written(null), default)).ShouldBe(["publish batch/prepare: ready -> running", "start batch/prepare"]);
 
-        var failure = TaskOutcome.UnexpectedFailure(new InvalidOperationException("the store is offline"));
+        var failure = BodyEnding.UnexpectedFailure(new InvalidOperationException("the store is offline"));
         Described(core, core.Apply(Input.BodyEnded(graph.TaskAt(1), failure), _now)).ShouldBe(
             ["record settled batch/prepare, settled load, settled publish, flushed"]);
         Described(core, core.Apply(Input.Written(null), default)).ShouldBe(
@@ -124,7 +124,7 @@ public class StepCoreEffectTests
             "record started check, not flushed",
         ]);
         Described(core, core.Apply(Input.Written(null), default)).ShouldBe(["publish check: ready -> running", "start check"]);
-        Described(core, core.Apply(Input.BodyEnded(graph.TaskAt(1), TaskOutcome.Succeeded), _now)).ShouldBe(["record settled check, flushed"]);
+        Described(core, core.Apply(Input.BodyEnded(graph.TaskAt(1), BodyEnding.Succeeded), _now)).ShouldBe(["record settled check, flushed"]);
         Described(core, core.Apply(Input.Written(null), default)).ShouldBe(
         [
             "publish check: running -> succeeded",
@@ -145,7 +145,7 @@ public class StepCoreEffectTests
         core.Apply(Input.Written(null), notRead);
 
         List<DateTimeOffset> times = [];
-        foreach (var input in new[] { Input.BodyEnded(prepare, TaskOutcome.Succeeded), Input.Written(null), Input.Written(null) })
+        foreach (var input in new[] { Input.BodyEnded(prepare, BodyEnding.Succeeded), Input.Written(null), Input.Written(null) })
         {
             foreach (var effect in core.Apply(input, input.Kind is InputKind.Written ? notRead : later))
             {
@@ -182,13 +182,13 @@ public class StepCoreEffectTests
         List<long?> counts = [];
         long count = 17;
         core.Samples[load].SetCount(count, 40);
-        foreach (var effect in core.Apply(Input.BodyEnded(hub, TaskOutcome.Succeeded), _now).Where(effect => effect.Kind is EffectKind.Publish))
+        foreach (var effect in core.Apply(Input.BodyEnded(hub, BodyEnding.Succeeded), _now).Where(effect => effect.Kind is EffectKind.Publish))
         {
             counts.Add(core.SnapshotAfter(effect.Change)[load.Path].Count);
             core.Samples[load].SetCount(++count, 40);
         }
 
-        var nextStep = core.Apply(Input.BodyEnded(check, TaskOutcome.Succeeded), _now).First(effect => effect.Kind is EffectKind.Publish);
+        var nextStep = core.Apply(Input.BodyEnded(check, BodyEnding.Succeeded), _now).First(effect => effect.Kind is EffectKind.Publish);
         var afterTheStep = core.SnapshotAfter(nextStep.Change)[load.Path].Count;
 
         // The hub's settle, then check and verify each made ready and started.
@@ -213,7 +213,7 @@ public class StepCoreEffectTests
         List<long?> counts = [];
         long count = 17;
         core.Samples[load].SetCount(count, 40);
-        foreach (var input in new[] { Input.BodyEnded(hub, TaskOutcome.Succeeded), Input.Written(null), Input.Written(null) })
+        foreach (var input in new[] { Input.BodyEnded(hub, BodyEnding.Succeeded), Input.Written(null), Input.Written(null) })
         {
             foreach (var effect in core.Apply(input, _now).Where(effect => effect.Kind is EffectKind.Publish))
             {
@@ -233,7 +233,7 @@ public class StepCoreEffectTests
         var core = new StepCore(graph, Settings(graph), JournalFold.Of(new HeaderEntry(1, "journal", _now), []), new UnreadSource());
         core.Apply(Input.Start, _now);
 
-        Should.Throw<InvalidOperationException>(() => core.Apply(Input.BodyEnded(prepare, TaskOutcome.Succeeded), _now));
+        Should.Throw<InvalidOperationException>(() => core.Apply(Input.BodyEnded(prepare, BodyEnding.Succeeded), _now));
     }
 
     [Test]
@@ -248,7 +248,7 @@ public class StepCoreEffectTests
         Described(core, core.Apply(Input.MessageSet(prepare, "checked 40 entities"), _now)).ShouldBe(["mark the current snapshot out of date"]);
         Described(core, core.Apply(Input.WaitOpened(prepare, "job 17 to finish"), _now)).ShouldBe(["publish waiting prepare: job 17 to finish"]);
         Described(core, core.Apply(Input.WaitOpened(prepare, "job 18 to finish"), _now)).ShouldBe(["mark the current snapshot out of date"]);
-        core.Apply(Input.BodyEnded(prepare, TaskOutcome.Succeeded), _now);
+        core.Apply(Input.BodyEnded(prepare, BodyEnding.Succeeded), _now);
 
         core.Apply(Input.WarningKept(prepare, "a late warning"), _now).ShouldBeEmpty();
         core.Apply(Input.MessageSet(prepare, "a late message"), _now).ShouldBeEmpty();
@@ -283,7 +283,7 @@ public class StepCoreEffectTests
         effects.ShouldBe(["mark the current snapshot out of date"]);
         rebuilt.WarningsOmitted.ShouldBe(2);
         rebuilt.WarningCount.ShouldBe(TaskSample.Kept + 2);
-        core.Apply(Input.BodyEnded(prepare, TaskOutcome.Succeeded), _now);
+        core.Apply(Input.BodyEnded(prepare, BodyEnding.Succeeded), _now);
         core.Apply(changed, _now).ShouldBeEmpty();
     }
 

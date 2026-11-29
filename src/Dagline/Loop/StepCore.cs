@@ -235,7 +235,7 @@ internal sealed class StepCore
                 Start(input.StoppedBeforeTheStart);
                 break;
             case InputKind.BodyEnded:
-                BodyEnded(input.Task!, input.Outcome);
+                BodyEnded(input.Task!, input.Ended);
                 break;
             case InputKind.WarningKept:
                 Report(input.Task!, InstanceOf(input.Task!).Warn(input.Text!, _now));
@@ -372,12 +372,11 @@ internal sealed class StepCore
     /// A task's body has ended: the task settles, and its settle is recorded, flushed, before it is published and before what
     /// follows from it is decided. A task that is not running gives nothing.
     /// </summary>
-    private void BodyEnded(BuiltTask task, TaskOutcome ended)
+    private void BodyEnded(BuiltTask task, BodyEnding ended)
     {
         FreezeSampleOf(task);
 
-        // Only a stop tells the tasks, so only after a stop is a cancellation exception a cancellation: during a drain it is a failure.
-        var changes = InstanceOf(task).Settle(HasStopped ? ended.OnceStopped() : ended, _now);
+        var changes = InstanceOf(task).Settle(ended, afterAStop: HasStopped, _now);
         if (changes.Count == 0)
         {
             return;
@@ -861,7 +860,7 @@ internal sealed class StepCore
 
     /// <summary>
     /// The grace period is over, or was zero: unless nothing is running, the grace end is published at once, then each running
-    /// task is let go of in declaration order, settled as left behind. Those settles are recorded, flushed, before they are
+    /// task is let go of in declaration order, settled as let go. Those settles are recorded, flushed, before they are
     /// published, as any settle is, and what follows from them is decided once that write lands.
     /// </summary>
     private void LetGo()
@@ -878,7 +877,7 @@ internal sealed class StepCore
             if (InstanceOf(task).Status is NodeStatus.Running)
             {
                 FreezeSampleOf(task);
-                Settle(task, InstanceOf(task).LeaveBehind(_now), _entries);
+                Settle(task, InstanceOf(task).LetGo(_now), _entries);
             }
         }
 

@@ -107,19 +107,35 @@ internal sealed record TaskSettledEntry(
     [property: JsonPropertyName("failure")] FailureKind? Failure = null,
     [property: JsonPropertyName("blockedBy")] string? BlockedBy = null) : JournalEntry
 {
-    /// <summary>The entry for a task that has just settled, as its snapshot shows it.</summary>
+    /// <summary>The entry for a task that has just settled, as its snapshot shows it: its status and its whole outcome.</summary>
     public static TaskSettledEntry Of(NodeSnapshot settled, DateTimeOffset time)
-        => new(
+    {
+        var outcome = settled.Outcome;
+
+        return new(
             settled.Path.ToString(),
             time,
             settled.Status,
-            settled.Detail,
-            settled.DetailOmitted,
-            settled.Warnings,
-            settled.WarningsOmitted,
-            settled.Message,
-            settled.Failure,
-            settled.BlockedBy?.ToString());
+            outcome.Detail.Lines,
+            outcome.Detail.Omitted,
+            outcome.Warnings.Lines,
+            outcome.Warnings.Omitted,
+            outcome.Message,
+            outcome.Failure,
+            outcome.BlockedBy?.ToString());
+    }
+
+    /// <summary>
+    /// The outcome this entry recorded, apart from its status, as a task instance holds it. A method and not a property, so that the
+    /// journal never writes it as a field of the entry. A blocked-by path that is not a valid path, which Dagline never writes, is read
+    /// as none.
+    /// </summary>
+    public Outcome ToOutcome() => new(
+        Message,
+        new KeptLines(Detail, DetailOmitted),
+        new KeptLines(Warnings, WarningsOmitted),
+        Failure,
+        NodePath.TryParse(BlockedBy, out var cause) ? cause : null);
 }
 
 /// <summary>A run of the journal ended with a run outcome.</summary>

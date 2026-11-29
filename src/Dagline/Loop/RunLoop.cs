@@ -309,20 +309,20 @@ internal sealed class RunLoop
     /// </summary>
     private async Task RunBodyAsync(BuiltTask task, TaskContext context)
     {
-        TaskOutcome outcome;
+        BodyEnding ended;
         try
         {
             // On the context the host started the body on, so that the end of a body under a host a test pumps comes back to the
             // pump, however the body's own awaits resumed. In an app a body starts on the thread pool, with no context to keep.
             await task.Body(context).ConfigureAwait(true);
-            outcome = TaskOutcome.Succeeded;
+            ended = BodyEnding.Succeeded;
         }
         catch (Exception escaped)
         {
-            outcome = TaskOutcome.UnexpectedFailure(escaped);
+            ended = BodyEnding.UnexpectedFailure(escaped);
         }
 
-        Inbox.Post(Input.BodyEnded(task, outcome));
+        Inbox.Post(Input.BodyEnded(task, ended));
     }
 
     /// <summary>
