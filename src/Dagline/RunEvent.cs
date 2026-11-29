@@ -288,7 +288,10 @@ public sealed record StopRequested : RunEvent
         GracePeriod = gracePeriod;
     }
 
-    /// <summary>Who asked for the stop: the app, by cancelling the run's token, or Dagline, when a journal write failed.</summary>
+    /// <summary>
+    /// Who asked for the stop: the app, or Dagline. Why the run was stopped is <see cref="StopState.Reason"/> of the
+    /// snapshot's <see cref="Snapshot.Stop"/>, set in the snapshot handed with this event.
+    /// </summary>
     public StopRequester By { get; }
 
     /// <summary>
@@ -355,6 +358,18 @@ public sealed record RunEnded : RunEvent
     /// <see langword="null"/> when every write landed, and always <see langword="null"/> for a run with no journal.
     /// </summary>
     public Exception? JournalError { get; }
+
+    /// <summary>
+    /// Whether only the run's end could not be written, so that <see cref="Journals.ListAsync"/> lists the run as
+    /// <see cref="JournalEnding.Died"/> while every other entry of the run landed: <see langword="true"/> when
+    /// <see cref="JournalError"/> is set and <see cref="Outcome"/> is not <see cref="RunOutcome.Unrecorded"/>.
+    /// </summary>
+    /// <remarks>
+    /// <see langword="false"/> when every write landed, for a run with no journal, and for an unrecorded run, whose journal is
+    /// missing more than its end. A reporter reads this to choose between saying the journal is missing some of the run and
+    /// saying it lists the run as died, rather than working that out from the outcome and the error itself.
+    /// </remarks>
+    public bool JournalListsTheRunAsDied => JournalError is not null && Outcome is not RunOutcome.Unrecorded;
 
     private protected override void ClosedToOutsideDerivation()
     {
