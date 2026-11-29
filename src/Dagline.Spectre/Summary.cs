@@ -55,9 +55,9 @@ internal static class Summary
             return [];
         }
 
-        var text = ended.Outcome is RunOutcome.Unrecorded
-            ? $"The journal could no longer be written, so it is missing some of this run: {error.Message}"
-            : $"The run's end could not be written, so the journal lists this run as died: {error.Message}";
+        var text = ended.JournalListsTheRunAsDied
+            ? $"The run's end could not be written, so the journal lists this run as died: {error.Message}"
+            : $"The journal could no longer be written, so it is missing some of this run: {error.Message}";
         return [StyledLine.Of(DisplayText.Indent + glyphs.Text(text), Palette.Failed)];
     }
 
@@ -125,7 +125,7 @@ internal static class Summary
                 :
                 [
                     StatusMark.Warning(glyphs).Line(" ").Add(
-                        $"{DisplayText.Count(earlier.Sum(task => task.WarningCount), "warning", "warnings")} on "
+                        $"{DisplayText.Count(snapshot.EarlierSuccessesWarningCount, "warning", "warnings")} on "
                         + $"{DisplayText.Count(earlier.Count, "task", "tasks")} from earlier runs, not listed again",
                         Palette.Dim),
                 ],
@@ -143,7 +143,7 @@ internal static class Summary
             return [];
         }
 
-        var left = snapshot.Counts.Unsucceeded;
+        var left = snapshot.LeftForALaterRun;
         var setAside = DisplayText.Count(snapshot.SetAside.Count, "earlier success", "earlier successes");
         var notInGraph = DisplayText.Count(snapshot.JournalPathsNotInGraph, "journal path", "journal paths");
         return

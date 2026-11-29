@@ -40,7 +40,7 @@ internal static class PlainTextLines
         WaitingChanged { Waiting: true } began => [At(runEvent.At, Began(began))],
         WaitingChanged ended => [At(runEvent.At, $"waited {ended.Path} for {DurationText.Of(ended.At - ended.Since)}")],
         DrainRequested => [At(runEvent.At, $"drain requested: letting {CountsText.Tasks(Running(snapshot), "running")} finish")],
-        StopRequested requested => [At(runEvent.At, Requested(requested, Running(snapshot)))],
+        StopRequested requested => [At(runEvent.At, Requested(requested, snapshot.Stop!, Running(snapshot)))],
         GraceEnded =>
         [
             At(runEvent.At, $"grace period over: letting go of {CountsText.Tasks(Running(snapshot))} still running"),
@@ -117,21 +117,21 @@ internal static class PlainTextLines
     /// </summary>
     private static IEnumerable<string> NotRecorded(RunEnded ended)
         => ended.JournalError is null ? []
-            : ended.Outcome is RunOutcome.Unrecorded ? ["unrecorded: the journal is missing some of what this run did"]
-            : ["the run's end is not recorded: the journal lists this run as died"];
+            : ended.JournalListsTheRunAsDied ? ["the run's end is not recorded: the journal lists this run as died"]
+            : ["unrecorded: the journal is missing some of what this run did"];
 
     private static string Began(WaitingChanged began)
         => began.Text is { } text
             ? $"waiting {began.Path}: {text}"
             : $"waiting {began.Path}";
 
-    private static string Requested(StopRequested requested, int running)
+    private static string Requested(StopRequested requested, StopState stop, int running)
     {
-        var heading = requested.By switch
+        var heading = stop.Reason switch
         {
-            StopRequester.App => "stop requested",
-            StopRequester.Dagline => $"stop requested by Dagline, {_journalWriteFailed}",
-            _ => throw new ArgumentOutOfRangeException(nameof(requested), requested.By, null),
+            StopReason.AppAsked => "stop requested",
+            StopReason.JournalWriteFailed => $"stop requested by Dagline, {_journalWriteFailed}",
+            _ => throw new ArgumentOutOfRangeException(nameof(stop), stop.Reason, null),
         };
 
         return GracePeriodRules.IsUnlimited(requested.GracePeriod)
@@ -178,8 +178,8 @@ internal static class PlainTextLines
     /// </summary>
     private static IEnumerable<string> LeftForALaterRun(Snapshot snapshot)
     {
-        var left = snapshot.Counts.Unsucceeded;
-        return snapshot.Journal is null || left == 0 ? [] : [$"left for a later run: {CountsText.Tasks(left)}"];
+        var left = snapshot.LeftForALaterRun;
+        return left == 0 ? [] : [$"left for a later run: {CountsText.Tasks(left)}"];
     }
 
     /// <summary>
@@ -264,7 +264,7 @@ internal static class PlainTextLines
                 :
                 [
                     Invariant(
-                        $"  from earlier runs, not listed again: {earlier.Sum(task => task.WarningCount)} on {CountsText.Tasks(earlier.Count)}"),
+                        $"  from earlier runs, not listed again: {snapshot.EarlierSuccessesWarningCount} on {CountsText.Tasks(earlier.Count)}"),
                 ],
         ];
     }

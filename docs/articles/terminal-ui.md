@@ -158,7 +158,7 @@ Once a stop has been applied, after a drain or not, the line says so instead:
  STOPPING  waiting for 11 running tasks to end · 26s left
 ```
 
-It says how many running tasks the run is waiting for and the time left until the deadline, which counts down as the display redraws. With an unlimited grace period the time is left out. Nothing but the grace period running out ends the wait, so the banner offers no key: an operator who cannot wait kills the process. When Dagline itself stopped the run, because its [journal could not be written](running-and-stopping.md#when-a-journal-write-fails), the banner says so, so that you do not think you pressed something:
+It says how many running tasks the run is waiting for and the time left until the deadline, which counts down as the display redraws. With an unlimited grace period the time is left out. Nothing but the grace period running out ends the wait, so the banner offers no key: an operator who cannot wait kills the process. When Dagline itself stopped the run, because its [journal could not be written](running-and-stopping.md#when-a-journal-write-fails), which the snapshot's <xref:Dagline.StopState.Reason> gives as `JournalWriteFailed`, the banner says so, so that you do not think you pressed something:
 
 ```text
  STOPPING  the journal could not be written · waiting for 3 running tasks to end · 26s left

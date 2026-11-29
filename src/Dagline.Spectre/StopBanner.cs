@@ -16,7 +16,7 @@ internal static class StopBanner
     /// wider than <paramref name="width"/>, what the run is waiting for gives way, so that on the draining banner what Ctrl+C
     /// does is always kept.
     /// </summary>
-    /// <param name="snapshot">The run, whose drain and stop the banner shows, and whose stop says who asked for it.</param>
+    /// <param name="snapshot">The run, whose drain and stop the banner shows, and whose stop says why it was asked for.</param>
     /// <param name="width">The width of the console.</param>
     /// <param name="now">The time on the display's clock, which the time left runs to.</param>
     /// <param name="glyphs">The glyphs to draw with.</param>
@@ -45,7 +45,7 @@ internal static class StopBanner
     private static StyledLine Stopping(StopState stop, int running, int width, DateTimeOffset now, Glyphs glyphs)
     {
         var line = StyledLine.Of(" STOPPING ", _badge).Add(" ");
-        if (stop.By is StopRequester.Dagline)
+        if (stop.Reason is StopReason.JournalWriteFailed)
         {
             line = line.Add("the journal could not be written", Palette.Failed).Add($" {glyphs.Separator} ", Palette.Dim);
         }

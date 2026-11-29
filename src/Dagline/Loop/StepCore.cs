@@ -269,7 +269,7 @@ internal sealed class StepCore
                 Drain();
                 break;
             case InputKind.Stop:
-                Stop(input.Requester);
+                Stop(input.Requester, StopReason.AppAsked);
                 break;
             case InputKind.GracePeriodOver:
                 LetGo();
@@ -365,7 +365,7 @@ internal sealed class StepCore
         AnnounceSettledGroups(_rollUp.TakeSettled());
         if (_stoppedBeforeTheStart)
         {
-            Stop(StopRequester.App);
+            Stop(StopRequester.App, StopReason.AppAsked);
             return;
         }
 
@@ -566,7 +566,7 @@ internal sealed class StepCore
     {
         if (_writeFailure is not null && !HasStopped)
         {
-            Stop(StopRequester.Dagline);
+            Stop(StopRequester.Dagline, StopReason.JournalWriteFailed);
             return;
         }
 
@@ -829,14 +829,14 @@ internal sealed class StepCore
     /// those running for the grace period. A zero grace period lets go of them at once; with nothing running the run ends. A stop
     /// can follow a drain, and a stop asked for again changes nothing, whoever asks: only the grace period ends the wait.
     /// </summary>
-    private void Stop(StopRequester by)
+    private void Stop(StopRequester by, StopReason reason)
     {
         if (LifeNow is not (Life.Running or Life.Draining))
         {
             return;
         }
 
-        ApplyStop(by);
+        ApplyStop(by, reason);
         if (_gracePeriod == TimeSpan.Zero && !NothingIsRunning)
         {
             LetGo();
@@ -851,11 +851,11 @@ internal sealed class StepCore
     /// timer is started, both before the stop is published, so the token is signalled before the run can end and a reporter that
     /// hears of the stop finds the grace period already running.
     /// </summary>
-    private void ApplyStop(StopRequester by)
+    private void ApplyStop(StopRequester by, StopReason reason)
     {
         _milestones = _milestones with
         {
-            Stop = new StopState(_now, _gracePeriod, GracePeriodRules.DeadlineFrom(_now, _gracePeriod), by),
+            Stop = new StopState(_now, _gracePeriod, GracePeriodRules.DeadlineFrom(_now, _gracePeriod), by, reason),
         };
         _effects.Add(Effect.SignalTheTasks);
         if (!NothingIsRunning && !GracePeriodRules.IsUnlimited(_gracePeriod) && _gracePeriod > TimeSpan.Zero)

@@ -62,3 +62,10 @@ Dagline.RunEnded.JournalError.get -> System.Exception?
 Dagline.RunEnded.Outcome.get -> Dagline.RunOutcome
 Dagline.RunOutcome.Unrecorded = 3 -> Dagline.RunOutcome
 Dagline.RunResult.JournalError.get -> System.Exception?
+Dagline.StopReason
+Dagline.StopReason.AppAsked = 0 -> Dagline.StopReason
+Dagline.StopReason.JournalWriteFailed = 1 -> Dagline.StopReason
+Dagline.StopState.Reason.get -> Dagline.StopReason
+Dagline.RunEnded.JournalListsTheRunAsDied.get -> bool
+Dagline.Snapshot.LeftForALaterRun.get -> int
+Dagline.Snapshot.EarlierSuccessesWarningCount.get -> int

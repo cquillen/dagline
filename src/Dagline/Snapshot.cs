@@ -248,6 +248,30 @@ public sealed class Snapshot
     public IReadOnlyList<NodeSnapshot> EarlierSuccessesWithWarnings
         => TasksWith(ref _earlierSuccessesWithWarnings, task => task.Warnings.Count > 0 && task.IsEarlierSuccess);
 
+    /// <summary>
+    /// How many warnings the earlier successes carry from the runs they succeeded in: the sum of
+    /// <see cref="NodeSnapshot.WarningCount"/> over <see cref="EarlierSuccessesWithWarnings"/>, those kept and those only counted.
+    /// Zero for a run with no journal, for a new journal, and when no earlier success has a warning.
+    /// </summary>
+    /// <remarks>
+    /// It is the same in every snapshot of the run, as the earlier successes are. Together with the warnings of
+    /// <see cref="WithWarningsInThisRun"/> it makes <see cref="WarningCount"/>. A summary that lists only this run's warnings gives
+    /// this as the one count for those an earlier run's summary listed. It reads <see cref="EarlierSuccessesWithWarnings"/>, which
+    /// is worked out on the first read and kept.
+    /// </remarks>
+    public int EarlierSuccessesWarningCount => EarlierSuccessesWithWarnings.Sum(task => task.WarningCount);
+
+    /// <summary>
+    /// How many tasks a later run that continues this run's journal has left to run: <see cref="TaskCounts.Unsucceeded"/> of
+    /// <see cref="Counts"/> for a run with a journal, and zero for a run with no journal, which no later run continues.
+    /// </summary>
+    /// <remarks>
+    /// It counts the tasks still to run as well as those that failed, were blocked or were cancelled, as of this snapshot, so it
+    /// falls as tasks succeed and is final in the snapshot handed with <see cref="RunEnded"/>. Zero when every task has succeeded.
+    /// The paths the journal holds that are not in the graph are not counted: see <see cref="JournalPathsNotInGraphUnsucceeded"/>.
+    /// </remarks>
+    public int LeftForALaterRun => Journal is null ? 0 : Counts.Unsucceeded;
+
     /// <summary>The node with the given path.</summary>
     /// <param name="path">The path of a node of the graph.</param>
     /// <returns>The node as it was at the instant of this snapshot.</returns>
