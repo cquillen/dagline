@@ -43,9 +43,10 @@ namespace Dagline;
 /// After the line for the end of the run comes the summary, with no timestamps: the count of tasks per status,
 /// then every failed task (the kind of failure, when it failed, how long it ran, the progress it had reported, its message,
 /// its detail lines and what it blocked, named by the roots of <see cref="BlockedTasks"/>), then every cancelled task in the same
-/// shape without the kind of failure, then every warning that was kept, under its task. Tasks a stopped run never reached are in
-/// the counts as pending and ready and are not listed. A section with nothing in it is left out, so a complete run with
-/// no warnings ends with the counts alone.
+/// shape without the kind of failure, then the tasks a drained or stopped run never reached (<see cref="Snapshot.NeverReached"/>),
+/// as <c>not reached: 2</c> with each path beneath it in declaration order, then every warning that was kept, under its task.
+/// The tasks never reached are also in the counts, as pending and ready. A section with nothing in it is left out, so a complete
+/// run with no warnings ends with the counts alone.
 /// The progress is one line: each line break in the task's status text is printed as a space.
 /// </para>
 /// <para>

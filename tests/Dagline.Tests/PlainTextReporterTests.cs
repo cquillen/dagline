@@ -141,6 +141,9 @@ public class PlainTextReporterTests
             "  job at 2026-11-11T04:13:40Z after 1m39s",
             "  slow at 2026-11-11T04:14:10Z after 2m10s",
             "    message: still running when the grace period ended",
+            "not reached: 2",
+            "  tidy",
+            "  report",
         ]);
     }
 
@@ -182,6 +185,46 @@ public class PlainTextReporterTests
             "2026-11-11T04:12:07Z succeeded store in 7.0s",
             "2026-11-11T04:12:07Z run ended: stopped in 7.0s",
             "tasks: 1 ready, 2 succeeded",
+            "not reached: 1",
+            "  queued",
+        ]);
+    }
+
+    [Test]
+    public void A_run_that_ends_early_lists_the_tasks_it_never_reached_in_declaration_order_after_the_cancelled_tasks()
+    {
+        var clock = new FakeTimeProvider(_runStart);
+        var writer = new StringWriter();
+        var load = new PausedBody();
+        var builder = new GraphBuilder();
+        var loadTask = builder.Task("load", load.Body);
+        builder.Task("queued", _ => Task.CompletedTask);
+        builder.Task("store", _ => Task.CompletedTask).Requires(loadTask);
+        using var stop = new CancellationTokenSource();
+        var options = Options(clock, new PlainTextReporter(writer, clock)) with { MaxRunningTasks = 1, GracePeriod = TimeSpan.Zero };
+        var run = ScriptedRun.Start(builder.Build(), options, stop.Token);
+        run.Pump();
+
+        clock.Advance(TimeSpan.FromSeconds(2));
+        stop.Cancel();
+        var result = run.Finish(TimeSpan.Zero);
+
+        result.Outcome.ShouldBe(RunOutcome.Stopped);
+        Lines(writer).ShouldBe(
+        [
+            "2026-11-11T04:12:00Z run started: 3 tasks",
+            "2026-11-11T04:12:00Z started load",
+            "2026-11-11T04:12:02Z stop requested: waiting up to 0.0s for 1 running task",
+            "2026-11-11T04:12:02Z grace period over: letting go of 1 task still running",
+            "2026-11-11T04:12:02Z cancelled load in 2.0s: still running when the grace period ended",
+            "2026-11-11T04:12:02Z run ended: stopped in 2.0s",
+            "tasks: 1 pending, 1 ready, 1 cancelled",
+            "cancelled: 1",
+            "  load at 2026-11-11T04:12:02Z after 2.0s",
+            "    message: still running when the grace period ended",
+            "not reached: 2",
+            "  queued",
+            "  store",
         ]);
     }
 
