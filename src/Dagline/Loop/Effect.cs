@@ -25,9 +25,10 @@ internal enum EffectKind
     SignalTheTasks,
 
     /// <summary>
-    /// Starts the timer of the run's grace period on the run's clock, whose end reaches the loop as
-    /// <see cref="InputKind.GracePeriodOver"/>. It comes before the stop is published, so that a reporter that hears of the stop
-    /// finds the grace period already running.
+    /// Starts the timer of the run's grace period on the run's clock, for the length the effect carries, whose end reaches the loop as
+    /// <see cref="InputKind.GracePeriodOver"/>. The core alone holds the grace period, and asks for this only when tasks are running
+    /// and the grace period is limited and more than zero. It comes before the stop is published, so that a reporter that hears of
+    /// the stop finds the grace period already running.
     /// </summary>
     StartGracePeriod,
 
@@ -68,6 +69,7 @@ internal enum EffectKind
 /// <see cref="EffectKind.AnswerSave"/>, the failure the save is refused with, which the loop wraps in a
 /// <see cref="JournalWriteException"/> holding the current snapshot.
 /// </param>
+/// <param name="GracePeriod">How long the grace period's timer runs, for <see cref="EffectKind.StartGracePeriod"/>.</param>
 internal readonly record struct Effect(
     EffectKind Kind,
     RunEvent? Event = null,
@@ -77,14 +79,15 @@ internal readonly record struct Effect(
     JournalFlush Flush = JournalFlush.None,
     CheckpointSave? Save = null,
     Exception? Refusal = null,
-    Exception? JournalError = null)
+    Exception? JournalError = null,
+    TimeSpan GracePeriod = default)
 {
     public static Effect CloseJournal { get; } = new(EffectKind.CloseJournal);
 
     public static Effect MarkCurrentOutOfDate { get; } = new(EffectKind.MarkCurrentOutOfDate);
     public static Effect SignalTheTasks { get; } = new(EffectKind.SignalTheTasks);
 
-    public static Effect StartGracePeriod { get; } = new(EffectKind.StartGracePeriod);
+    public static Effect StartGracePeriod(TimeSpan gracePeriod) => new(EffectKind.StartGracePeriod, GracePeriod: gracePeriod);
 
     public static Effect Record(IReadOnlyList<JournalEntry> entries, JournalFlush flush) => new(EffectKind.Record, Entries: entries, Flush: flush);
 
