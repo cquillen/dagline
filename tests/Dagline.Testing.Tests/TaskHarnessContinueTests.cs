@@ -46,6 +46,26 @@ public class TaskHarnessContinueTests
     }
 
     [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    public async Task A_null_or_empty_seed_plants_no_checkpoint(string? seed)
+    {
+        string? seen = null;
+        await using var harness = TaskHarness.For(
+            context =>
+            {
+                seen = context.Checkpoint;
+                throw context.Fail("not yet");
+            },
+            checkpoint: seed);
+
+        var outcome = await harness.RunAsync();
+
+        seen.ShouldBe("");
+        outcome.Checkpoint.ShouldBe("");
+    }
+
+    [Test]
     public async Task A_cleared_checkpoint_is_empty_in_the_outcome()
     {
         await using var harness = TaskHarness.For(

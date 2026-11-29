@@ -117,6 +117,28 @@ public class TaskHarnessTests
     }
 
     [Test]
+    public async Task Status_text_set_to_null_is_none_in_the_outcome_and_line_breaks_are_kept()
+    {
+        await using var cleared = TaskHarness.For(context =>
+        {
+            context.SetStatusText("reading rows");
+            context.SetStatusText(null);
+            return Task.CompletedTask;
+        });
+        await using var multiline = TaskHarness.For(context =>
+        {
+            context.SetStatusText("reading rows\nwriting 17 rows");
+            return Task.CompletedTask;
+        });
+
+        var clearedOutcome = await cleared.RunAsync();
+        var multilineOutcome = await multiline.RunAsync();
+
+        clearedOutcome.StatusText.ShouldBeNull();
+        multilineOutcome.StatusText.ShouldBe("reading rows\nwriting 17 rows");
+    }
+
+    [Test]
     public async Task A_task_that_never_sets_status_text_or_waits_has_neither_in_its_outcome()
     {
         await using var harness = TaskHarness.For(_ => Task.CompletedTask);
@@ -139,6 +161,44 @@ public class TaskHarnessTests
         var outcome = await harness.RunAsync();
 
         outcome.WaitingText.ShouldBe("the export to finish");
+    }
+
+    [Test]
+    public async Task Waiting_text_is_on_one_line_and_is_none_when_the_wait_gave_no_text()
+    {
+        await using var multiline = TaskHarness.For(context =>
+            context.WaitUntilAsync(TimeSpan.FromMinutes(1), _ => Task.FromResult(true), "the export\nto finish"));
+        await using var untitled = TaskHarness.For(async context =>
+        {
+            await context.WaitUntilAsync(TimeSpan.FromMinutes(1), _ => Task.FromResult(true), "the export to start");
+            await context.WaitUntilAsync(TimeSpan.FromMinutes(1), _ => Task.FromResult(true));
+        });
+
+        var multilineOutcome = await multiline.RunAsync();
+        var untitledOutcome = await untitled.RunAsync();
+
+        multilineOutcome.WaitingText.ShouldBe("the export to finish");
+        untitledOutcome.Waited.ShouldBeTrue();
+        untitledOutcome.WaitingText.ShouldBeNull();
+    }
+
+    [Test]
+    public async Task With_no_clock_passed_two_delays_in_flight_move_the_clock_to_the_later_of_the_two()
+    {
+        TimeSpan? elapsed = null;
+        await using var harness = TaskHarness.For(async context =>
+        {
+            var started = context.TimeProvider.GetTimestamp();
+            await Task.WhenAll(
+                Task.Delay(TimeSpan.FromMinutes(1), context.TimeProvider, context.CancellationToken),
+                Task.Delay(TimeSpan.FromMinutes(2), context.TimeProvider, context.CancellationToken));
+            elapsed = context.TimeProvider.GetElapsedTime(started);
+        });
+
+        var outcome = await harness.RunAsync();
+
+        outcome.Status.ShouldBe(NodeStatus.Succeeded);
+        elapsed.ShouldBe(TimeSpan.FromMinutes(2));
     }
 
     [Test]
