@@ -661,7 +661,7 @@ internal sealed class StepCore
         {
             GiveBackTheSlotsOf(task);
             _running.Remove(task.Position);
-            Apply(task, InstanceOf(task).StayReady());
+            Apply(task, InstanceOf(task).StayReady(_now));
             _ready.Add(task.Position);
         }
 

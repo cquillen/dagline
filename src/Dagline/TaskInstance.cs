@@ -95,10 +95,9 @@ internal sealed class TaskInstance(BuiltTask task)
     /// write that recorded its start failed before its body started. The one move back a status makes.
     /// </summary>
     /// <returns>
-    /// The task as it is now, with a move from running to ready and no event, since the run never publishes it: the counts the task
-    /// is in move back.
+    /// The task as it is now, with a move from running to ready that the run never publishes, so that the counts it is in move back.
     /// </returns>
-    public TaskChange StayReady()
+    public TaskChange StayReady(DateTimeOffset now)
     {
         if (Status is not NodeStatus.Running)
         {
@@ -107,7 +106,7 @@ internal sealed class TaskInstance(BuiltTask task)
 
         Status = NodeStatus.Ready;
         _started = null;
-        return new TaskChange(ToNodeSnapshot(), Event: null, new StatusMove(NodeStatus.Running, NodeStatus.Ready));
+        return Moved(NodeStatus.Running, now);
     }
 
     /// <summary>Settles a pending task as blocked by the failed task at <paramref name="cause"/>.</summary>
@@ -297,7 +296,7 @@ internal sealed class TaskInstance(BuiltTask task)
         _waitingSince = now;
         _waitingText = LineBreaks.OneLineOrNone(text);
 
-        return new TaskChange(Task: null, new WaitingChanged(now, task.Path, waiting: true, _waitingText, since: now), WaitBegan: true);
+        return new TaskChange(Task: null, new WaitingChanged(now, task.Path, waiting: true, _waitingText, since: now));
     }
 
     /// <summary>
@@ -332,7 +331,7 @@ internal sealed class TaskInstance(BuiltTask task)
         _waitingText = null;
 
         // Built now, not when the change is closed: settling ends the wait and then moves the task, both before either is applied.
-        return new TaskChange(ToNodeSnapshot(), new WaitingChanged(now, task.Path, waiting: false, text, since), WaitBegan: false);
+        return new TaskChange(ToNodeSnapshot(), new WaitingChanged(now, task.Path, waiting: false, text, since));
     }
 
     /// <summary>The task as it is after a report that is never an event.</summary>
@@ -378,7 +377,7 @@ internal sealed class TaskInstance(BuiltTask task)
     {
         var moved = ToNodeSnapshot();
 
-        return new TaskChange(moved, new TaskStatusChanged(now, moved, from, Status), new StatusMove(from, Status));
+        return new TaskChange(moved, new TaskStatusChanged(now, moved, from, Status));
     }
 
     private void ReplaceMessage(string message) => _message = LineBreaks.OneLineOrNone(message);
