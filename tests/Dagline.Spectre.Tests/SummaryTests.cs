@@ -271,7 +271,7 @@ public class SummaryTests
             "Cancelled (3)",
             "■ load  loaded 17 entities",
             "■ store",
-            "■ slow  still running when the run stopped waiting",
+            "■ slow  still running when the grace period ended",
         ]);
     }
 

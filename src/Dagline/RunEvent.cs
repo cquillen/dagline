@@ -310,7 +310,7 @@ public sealed record StopRequested : RunEvent
 /// It is published at most once, and only when tasks are still running as the grace period runs out: nothing else ends the wait. A wait that ends because the last
 /// running task ended has no such event. In the same step, each task left behind follows in declaration order: the end of its wait
 /// if it was waiting, then its <see cref="TaskStatusChanged"/> to <see cref="NodeStatus.Cancelled"/>, with the message
-/// <c>still running when the run stopped waiting</c>. The tasks that this makes ready and the groups it settles come after them,
+/// <c>still running when the grace period ended</c>. The tasks that this makes ready and the groups it settles come after them,
 /// then <see cref="RunEnded"/>.
 /// </para>
 /// <para>

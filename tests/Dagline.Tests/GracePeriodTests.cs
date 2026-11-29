@@ -11,7 +11,7 @@ namespace Dagline.Tests;
 /// </summary>
 public class GracePeriodTests
 {
-    private const string _leftBehind = "still running when the run stopped waiting";
+    private const string _leftBehind = "still running when the grace period ended";
     private static readonly DateTimeOffset _runStart = new(2026, 11, 11, 4, 12, 0, TimeSpan.Zero);
 
     [Test]
@@ -63,6 +63,27 @@ public class GracePeriodTests
         result.Snapshot[tidy.Path].Status.ShouldBe(NodeStatus.Ready);
         result.Snapshot.RunningTasks.InUse.ShouldBe(0);
         (await slow.Started).CancellationToken.IsCancellationRequested.ShouldBeTrue();
+    }
+
+    [Test]
+    public void A_task_let_go_of_when_the_grace_period_runs_out_says_the_grace_period_ended()
+    {
+        var load = new PausedBody();
+        var builder = new GraphBuilder();
+        var loadTask = builder.Task("load", async context =>
+        {
+            context.SetMessage("loaded 40 of 100 entities");
+            await load.Body(context);
+        });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, GracePeriod = TimeSpan.FromSeconds(10) });
+        run.Pump();
+
+        run.Run.Stop();
+        run.Pump();
+        run.Advance(TimeSpan.FromSeconds(10));
+        var result = run.Finish(TimeSpan.Zero);
+
+        result.Snapshot[loadTask.Path].Message.ShouldBe("still running when the grace period ended");
     }
 
     [Test]
