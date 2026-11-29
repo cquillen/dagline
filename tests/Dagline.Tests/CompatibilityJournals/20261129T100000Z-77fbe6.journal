@@ -1,0 +1,18 @@
+{"entry":"header","version":1,"id":"20261129T100000Z-77fbe6","created":"2026-11-29T10:00:00+00:00","description":"nightly"}
+{"entry":"runStarted","time":"2026-11-29T10:00:00+00:00","user":"operator","machine":"build-host","cap":1,"limits":{},"pathsNotInGraph":0,"pathsNotInGraphUnsucceeded":0}
+{"entry":"taskStarted","path":"archive","time":"2026-11-29T10:00:00+00:00"}
+{"entry":"taskSettled","path":"archive","time":"2026-11-29T10:00:01+00:00","status":"Succeeded","detail":[],"detailOmitted":0,"warnings":[],"warningsOmitted":0,"message":"archived"}
+{"entry":"taskStarted","path":"legacy","time":"2026-11-29T10:00:01+00:00"}
+{"entry":"taskSettled","path":"legacy","time":"2026-11-29T10:00:02+00:00","status":"Succeeded","detail":[],"detailOmitted":0,"warnings":[],"warningsOmitted":0,"message":"legacy done"}
+{"entry":"taskStarted","path":"fetch","time":"2026-11-29T10:00:02+00:00"}
+{"entry":"taskSettled","path":"fetch","time":"2026-11-29T10:00:03+00:00","status":"Failed","detail":["SourceUnreachableException"],"detailOmitted":0,"warnings":[],"warningsOmitted":0,"message":"the source was unreachable","failure":"Unexpected"}
+{"entry":"taskSettled","path":"merge","time":"2026-11-29T10:00:03+00:00","status":"Blocked","detail":[],"detailOmitted":0,"warnings":[],"warningsOmitted":0,"blockedBy":"fetch"}
+{"entry":"taskStarted","path":"audit","time":"2026-11-29T10:00:03+00:00"}
+{"entry":"taskSettled","path":"audit","time":"2026-11-29T10:00:04+00:00","status":"Succeeded","detail":[],"detailOmitted":0,"warnings":[],"warningsOmitted":0,"message":"audited"}
+{"entry":"runEnded","time":"2026-11-29T10:00:04+00:00","outcome":"Incomplete"}
+{"entry":"runStarted","time":"2026-11-29T10:30:04+00:00","user":"operator","machine":"build-host","cap":16,"limits":{},"pathsNotInGraph":3,"pathsNotInGraphUnsucceeded":1}
+{"entry":"setAside","path":"audit","time":"2026-11-29T10:30:04+00:00"}
+{"entry":"taskStarted","path":"fetch","time":"2026-11-29T10:30:04+00:00"}
+{"entry":"checkpointSaved","path":"fetch","time":"2026-11-29T10:30:05+00:00","text":"page-7"}
+{"entry":"taskSettled","path":"fetch","time":"2026-11-29T10:30:06+00:00","status":"Cancelled","detail":[],"detailOmitted":0,"warnings":[],"warningsOmitted":0}
+{"entry":"runEnded","time":"2026-11-29T10:30:06+00:00","outcome":"Stopped"}

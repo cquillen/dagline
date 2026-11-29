@@ -1,0 +1,9 @@
+{"entry":"header","version":1,"id":"20261129T110000Z-d30634","created":"2026-11-29T11:00:00+00:00"}
+{"entry":"runStarted","time":"2026-11-29T11:00:00+00:00","user":"operator","machine":"build-host","cap":16,"limits":{},"pathsNotInGraph":0,"pathsNotInGraphUnsucceeded":0}
+{"entry":"taskStarted","path":"scan","time":"2026-11-29T11:00:00+00:00"}
+{"entry":"taskSettled","path":"scan","time":"2026-11-29T11:00:01+00:00","status":"Succeeded","detail":[],"detailOmitted":0,"warnings":[],"warningsOmitted":0,"message":"scanned 2 sources"}
+{"entry":"taskStarted","path":"copy","time":"2026-11-29T11:00:01+00:00"}
+{"entry":"taskStarted","path":"index","time":"2026-11-29T11:00:01+00:00"}
+{"entry":"checkpointSaved","path":"copy","time":"2026-11-29T11:00:01+00:00","text":"part-3"}
+{"entry":"checkpointSaved","path":"index","time":"2026-11-29T11:00:02+00:00","text":"page-2"}
+{"entry":"checkpointCleared","path":"index","time":"2026-11-29T11:00:03+00:00"}
