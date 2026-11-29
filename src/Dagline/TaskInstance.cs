@@ -22,8 +22,7 @@ namespace Dagline;
 /// <para>It is not thread-safe: only the run's loop calls it, one input at a time (ADR 0015).</para>
 /// </remarks>
 /// <param name="task">The task this is an instance of.</param>
-/// <param name="checkpoint">The checkpoint the journal hands back to the task, or empty for none.</param>
-internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
+internal sealed class TaskInstance(BuiltTask task)
 {
     private bool _failureReported;
     private int _openWaitingScopes;
@@ -47,12 +46,6 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     private bool _isEarlierSuccess;
 
     public NodeStatus Status { get; private set; } = NodeStatus.Pending;
-
-    /// <summary>
-    /// The task's checkpoint: what the journal handed back, or what the task last saved in this run. Empty when there is none.
-    /// It is never part of a snapshot.
-    /// </summary>
-    public string Checkpoint { get; private set; } = checkpoint;
 
     /// <summary>
     /// The instance of a task that begins the run as an earlier success: succeeded, with the outcome and settle time an earlier run
@@ -329,19 +322,6 @@ internal sealed class TaskInstance(BuiltTask task, string checkpoint = "")
     public InvalidOperationException? CheckpointChangeRefusal() => IsRunning
         ? null
         : CheckpointSave.RefusalOf(task, $"it is {NameText.Of(Status)}, so the run no longer keeps anything it does");
-
-    /// <summary>
-    /// Whether <paramref name="text"/> would change the task's checkpoint: <see langword="false"/> only for a clearing of a checkpoint
-    /// it does not have.
-    /// </summary>
-    public bool IsCheckpointChangedBy(string text) => text.Length > 0 || Checkpoint.Length > 0;
-
-    /// <summary>
-    /// Replaces the task's checkpoint with <paramref name="text"/>, which clears it when empty. The run calls it only once the save is
-    /// made: after it has checked the save against <see cref="CheckpointChangeRefusal"/> and <see cref="IsCheckpointChangedBy"/>,
-    /// and its entry has been written.
-    /// </summary>
-    public void ChangeCheckpoint(string text) => Checkpoint = text;
 
     private TaskChange EndWaiting(DateTimeOffset now)
     {
