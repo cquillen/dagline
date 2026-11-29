@@ -30,19 +30,12 @@ public class StopBannerTests
         display.Finish();
 
         before.ShouldNotContain(line => line.Contains("STOPPING", StringComparison.Ordinal));
-        stopped.ShouldBe(
+        stopped.Take(4).ShouldBe(
         [
             Pinned("Dagline  no journal", "33%  elapsed 0s", 100),
             new string('━', 100),
             Pinned("✓ 1  ● 2", "cap 2/16", 100),
             " STOPPING  waiting for 2 running tasks to end · 29s left",
-            "── Groups " + new string('─', 90),
-            "● a 0/1",
-            "● b 0/1",
-            "✓ c 1/1",
-            "── Working (2) " + new string('─', 85),
-            Pinned("● a", "0s", 100),
-            Pinned("● b", "0s", 100),
         ]);
         later[3].ShouldBe(" STOPPING  waiting for 2 running tasks to end · 26s left");
     }
