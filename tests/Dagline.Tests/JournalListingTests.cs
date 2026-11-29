@@ -115,8 +115,8 @@ public class JournalListingTests
         var load = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
-        var holding = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
-        await load.Started;
+        var holding = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
+        holding.Pump();
 
         var summary = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
 
@@ -125,7 +125,8 @@ public class JournalListingTests
         summary.LatestRun.ShouldNotBeNull().Ended.ShouldBeNull();
         summary.Counts[NodeStatus.Running].ShouldBe(1);
         load.Release();
-        await holding;
+        holding.Pump();
+        holding.Finish(TimeSpan.Zero);
     }
 
     [Test]
@@ -137,11 +138,12 @@ public class JournalListingTests
         var builder = new GraphBuilder();
         var report = builder.Task("report", _ => Task.CompletedTask);
         builder.Task("load", load.Body).After(report);
-        var holding = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
-        await load.Started;
+        var holding = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
+        holding.Pump();
         copies.CopyIn(Directory.GetFiles(temporary.Path, "*.journal").Single());
         load.Release();
-        await holding;
+        holding.Pump();
+        holding.Finish(TimeSpan.Zero);
 
         var summary = (await Journals.ListAsync(copies.Path)).Journals.ShouldHaveSingleItem();
 
@@ -226,14 +228,15 @@ public class JournalListingTests
         });
         var graph = builder.Build();
         var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
-        var continuing = Runner.RunAsync(
+        var continuing = ScriptedRun.Start(
             graph,
             new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
-        await load.Started;
+        continuing.Pump();
 
         var summary = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
         load.Release();
-        var second = await continuing;
+        continuing.Pump();
+        var second = continuing.Finish(TimeSpan.Zero);
 
         second.Snapshot.Counts.EarlierSuccesses.ShouldBe(1);
         summary.Counts[NodeStatus.Running].ShouldBe(1);

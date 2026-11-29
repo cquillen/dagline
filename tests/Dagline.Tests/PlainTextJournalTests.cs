@@ -36,17 +36,19 @@ public class PlainTextJournalTests
         builder.Task("a", _ => Task.CompletedTask);
         var secondB = builder.Task("b", b.Body);
         builder.Task("report", report.Body).After(secondB);
-        var run = Runner.RunAsync(
+        var run = ScriptedRun.Start(
             builder.Build(),
             new RunOptions { Journal = Journal.Continue(temporary.Path, id), TimeProvider = clock, Reporters = [new PlainTextReporter(writer, clock)] });
-        await b.Started;
+        run.Pump();
         clock.Advance(TimeSpan.FromSeconds(4));
         b.Release();
+        run.Pump();
         var reportContext = await report.Started;
         clock.Advance(TimeSpan.FromSeconds(1));
         reportContext.SetMessage("2 of 2 checks passed");
         report.Release();
-        await run;
+        run.Pump();
+        run.Finish(TimeSpan.Zero);
 
         Lines(writer).ShouldBe(
         [
