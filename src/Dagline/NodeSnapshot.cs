@@ -24,13 +24,7 @@ public sealed class NodeSnapshot
         Limits = node.Limits;
         Status = node.Status;
         Counts = node.Counts;
-        Failure = node.Failure;
-        BlockedBy = node.BlockedBy;
-        Message = node.Message;
-        Detail = node.Detail;
-        DetailOmitted = node.DetailOmitted;
-        Warnings = node.Warnings;
-        WarningsOmitted = node.WarningsOmitted;
+        Outcome = node.Outcome;
         WarningsBeneath = node.WarningsBeneath;
         StatusText = node.StatusText;
         Count = node.Count;
@@ -118,7 +112,7 @@ public sealed class NodeSnapshot
     /// <see cref="FailureKind.Unexpected"/>. The kind is set when the task settles: it is <see langword="null"/> while the task
     /// is running, even after it has called <see cref="TaskContext.Fail"/>.
     /// </remarks>
-    public FailureKind? Failure { get; internal init; }
+    public FailureKind? Failure => Outcome.Failure;
 
     /// <summary>
     /// The path of the failed task that blocked this task, or <see langword="null"/> for a task that is not blocked and for a group.
@@ -127,7 +121,7 @@ public sealed class NodeSnapshot
     /// It is always a failed task, never a blocked one: a task blocked through a chain of blocked tasks names the one failure
     /// that started the cascade. It is the first failure to reach the task, and a later failure of another upstream does not change it.
     /// </remarks>
-    public NodePath? BlockedBy { get; internal init; }
+    public NodePath? BlockedBy => Outcome.BlockedBy;
 
     /// <summary>
     /// The one-line message of the task's outcome, or <see langword="null"/> when it has none and for a group.
@@ -141,7 +135,7 @@ public sealed class NodeSnapshot
     /// the one set before, and a failure reported with an empty message, or an exception whose message is empty, leaves none.
     /// An earlier success has the message an earlier run recorded, as it was recorded.
     /// </remarks>
-    public string? Message { get; internal init; }
+    public string? Message => Outcome.Message;
 
     /// <summary>
     /// The detail lines of the task's outcome, in the order added. Empty when it has none and for a group.
@@ -154,12 +148,12 @@ public sealed class NodeSnapshot
     /// Only the first 100 detail lines of a task are kept, whichever way they were added:
     /// <see cref="DetailOmitted"/> counts the rest.
     /// </remarks>
-    public IReadOnlyList<string> Detail { get; internal init; } = [];
+    public IReadOnlyList<string> Detail => Outcome.Detail.Lines;
 
     /// <summary>
     /// How many detail lines were added after the 100 that <see cref="Detail"/> keeps. Zero for a group.
     /// </summary>
-    public int DetailOmitted { get; internal init; }
+    public int DetailOmitted => Outcome.Detail.Omitted;
 
     /// <summary>
     /// The warnings the task added with <see cref="TaskContext.AddWarning"/>, in the order added, each on one line.
@@ -169,12 +163,12 @@ public sealed class NodeSnapshot
     /// A warning shows here from the moment it is added, while the task is still running, and stays whatever status the task
     /// settles with. Only the first 100 warnings of a task are kept: <see cref="WarningsOmitted"/> counts the rest.
     /// </remarks>
-    public IReadOnlyList<string> Warnings { get; internal init; } = [];
+    public IReadOnlyList<string> Warnings => Outcome.Warnings.Lines;
 
     /// <summary>
     /// How many warnings the task added after the 100 that <see cref="Warnings"/> keeps. Zero for a group.
     /// </summary>
-    public int WarningsOmitted { get; internal init; }
+    public int WarningsOmitted => Outcome.Warnings.Omitted;
 
     /// <summary>
     /// How many warnings the node holds. For a task, every warning it was given: those kept in <see cref="Warnings"/> and those
@@ -186,7 +180,13 @@ public sealed class NodeSnapshot
     /// kept included, so a snapshot shows it as of its own instant. A group lists no warnings of its own: read them from the tasks
     /// beneath it. <see cref="GroupSettled"/> does not carry this number.
     /// </remarks>
-    public int WarningCount => IsGroup ? WarningsBeneath : Warnings.Count + WarningsOmitted;
+    public int WarningCount => IsGroup ? WarningsBeneath : Outcome.Warnings.Count;
+
+    /// <summary>
+    /// The task's outcome apart from its status, as its task instance held it at this instant: every outcome member above reads it.
+    /// A group's is <see cref="Dagline.Outcome.None"/>.
+    /// </summary>
+    internal Outcome Outcome { get; init; } = Outcome.None;
 
     /// <summary>For a group, how many warnings the tasks beneath it hold, as <see cref="WarningCount"/> gives it.</summary>
     internal int WarningsBeneath { get; init; }

@@ -67,7 +67,7 @@ public class SlotTryTests
         CarryOut(core.Apply(Input.Start, now));
         while (running.TryDequeue(out var task))
         {
-            CarryOut(core.Apply(Input.BodyEnded(task, TaskOutcome.Succeeded), now));
+            CarryOut(core.Apply(Input.BodyEnded(task, BodyEnding.Succeeded), now));
         }
 
         return (outcome, core.SlotTries);
