@@ -41,6 +41,15 @@ The first line of every [journal](journals.md) names the format version it was w
 
 Continuing a journal with a later release may leave it in that release's format, so do not go back to an earlier release while a journal holds work you want to keep.
 
-Every release so far writes format version 1. The tests of each release continue and list a version 1 journal, checked in exactly as 0.1.0 wrote it, so a change that would break this promise fails the build.
+Every release so far writes format version 1. The tests of each release list and continue six version 1 journals, each checked in exactly as it was written, so a change that would break this promise fails the build:
+
+- one written by 0.1.0, whose run ended incomplete;
+- one whose run was complete, with no description;
+- one stopped over two runs, with a task set aside in the second;
+- one whose run died, with no end entry;
+- one whose run was unrecorded, its last settle lost to a failed write;
+- one whose last line was torn by a killed process.
+
+Between them they hold every kind of entry a journal records and every way a run can end. Every name a journal line holds is written in Dagline's code, not taken from the names of its C# members, so renaming a member cannot change the file. A change that adds a field or a kind of entry to the format adds a journal to these that holds it, in the same change.
 
 The promise is about what Dagline can read, not about the layout of the file. The file is readable text, so that you can look into it when something went wrong, but your code should read a journal through <xref:Dagline.Journals.ListAsync*> and continue it through <xref:Dagline.Journal.Continue*>, not by parsing its lines.
