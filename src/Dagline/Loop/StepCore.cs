@@ -133,12 +133,15 @@ internal sealed class StepCore
         _isPending = task => InstanceOf(task).Status is NodeStatus.Pending;
         _instances = new TaskInstance?[graph.Nodes.Length];
         Samples = samples ?? new TaskSamples(graph);
+        Checkpoints = new TaskCheckpoints(
+            graph,
+            task => _continuation.EarlierSuccessOf(task) is null ? journal?.CheckpointAt(task.Path) ?? "" : "");
         var atTheStart = new NodeSnapshot?[graph.Nodes.Length];
         foreach (var task in graph.Tasks)
         {
             var instance = _continuation.EarlierSuccessOf(task) is { } recorded
                 ? TaskInstance.EarlierSuccess(task, recorded)
-                : new TaskInstance(task, journal?.CheckpointAt(task.Path) ?? "");
+                : new TaskInstance(task);
             _instances[task.Position] = instance;
             atTheStart[task.Position] = instance.ToNodeSnapshot();
         }
@@ -169,10 +172,11 @@ internal sealed class StepCore
     public int[] Sampled => _snapshots.Sampled;
 
     /// <summary>
-    /// The checkpoint of a task as the core holds it: before the run starts, what a continued journal hands back, or empty. The
-    /// task's context reads it back from <see cref="TaskCheckpoints"/>, which the loop writes as it answers each save.
+    /// The checkpoint of each task, in its one home: before the run starts, what a continued journal hands back, or empty, and empty
+    /// for an earlier success. The core alone writes it, as each save is made and before the effect that answers the save; a task's
+    /// context reads it back from the body's threads.
     /// </summary>
-    public string CheckpointOf(BuiltTask task) => InstanceOf(task).Checkpoint;
+    public TaskCheckpoints Checkpoints { get; }
 
     /// <summary>How many times the run has tried to take the slots of a ready task so far, as <see cref="Slots.Tries"/> counts them.</summary>
     public int SlotTries => _slots.Tries;
@@ -757,11 +761,11 @@ internal sealed class StepCore
 
         if (_writeFailure is { } failed)
         {
-            _effects.Add(Effect.SaveNotWritten(task, save, failed));
+            _effects.Add(Effect.SaveRefused(task, save, NotWritten(failed)));
             return;
         }
 
-        if (!instance.IsCheckpointChangedBy(save.Text))
+        if (!Checkpoints.IsChangedBy(task, save.Text))
         {
             _effects.Add(Effect.SaveMade(task, save));
             return;
@@ -780,7 +784,7 @@ internal sealed class StepCore
     {
         var (task, save) = _saving!.Value;
         _saving = null;
-        InstanceOf(task).ChangeCheckpoint(save.Text);
+        Checkpoints.Saved(task, save.Text);
         _effects.Add(Effect.SaveMade(task, save));
     }
 
@@ -792,8 +796,12 @@ internal sealed class StepCore
     {
         var (task, save) = _saving!.Value;
         _saving = null;
-        _effects.Add(Effect.SaveNotWritten(task, save, failure));
+        _effects.Add(Effect.SaveRefused(task, save, NotWritten(failure)));
     }
+
+    // The answer is the only effect of its input, or comes before the stop the failure applies, so the current snapshot is the one
+    // the loop would read as it carries the answer out: as of the events published before it.
+    private JournalWriteException NotWritten(Exception failure) => new(failure, _source.Current);
 
     /// <summary>
     /// The app asks the run to drain: unless a drain or a stop has been applied, nothing starts from now on, no task is told, and

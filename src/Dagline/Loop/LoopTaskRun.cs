@@ -9,13 +9,13 @@ namespace Dagline;
 /// <remarks>
 /// A post returns at once, so what a task reports as an input shows in the run's current snapshot once the loop has applied it,
 /// not when the call returns. A checkpoint save is an input too, answered once the loop has applied it, and the checkpoint reads back
-/// from a cell the loop writes as it answers.
+/// from the step core's cell, which the core writes as the save is made, before the loop answers it.
 /// </remarks>
 /// <param name="inbox">The run's inbox, to which the inputs are posted.</param>
 /// <param name="samples">The tasks' samples, which the reports that are samples overwrite.</param>
 /// <param name="graph">The graph the run runs.</param>
 /// <param name="source">The run's current snapshot, from which a dependency's status is read.</param>
-/// <param name="checkpoints">The tasks' checkpoints, as the loop last answered their saves.</param>
+/// <param name="checkpoints">The step core's checkpoints of the tasks, as of the last save made.</param>
 internal sealed class LoopTaskRun(Inbox inbox, TaskSamples samples, Graph graph, CurrentSnapshot source, TaskCheckpoints checkpoints)
 {
     /// <summary>Overwrites the status text on the task's sample: progress is never posted.</summary>

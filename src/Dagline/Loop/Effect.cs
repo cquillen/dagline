@@ -45,8 +45,10 @@ internal enum EffectKind
     MarkCurrentOutOfDate,
 
     /// <summary>
-    /// Answers a task's checkpoint save: made, once its entry is written, when the run is on a journal, and then the task's checkpoint
-    /// reads back the saved text before the answer resumes the task; or refused, with the refusal the effect carries.
+    /// Answers a task's checkpoint save as the core decided it: made, once its entry is written, when the run is on a journal, with
+    /// the saved text already written by the core where the task's checkpoint reads back from, so it does before the answer resumes
+    /// the task; or refused, with the refusal the effect carries, which the core built, a <see cref="JournalWriteException"/>
+    /// holding the current snapshot for a save the journal could not take.
     /// </summary>
     AnswerSave,
 }
@@ -64,11 +66,7 @@ internal enum EffectKind
 /// <param name="Flush">Whether the entries are flushed to the disk, for <see cref="EffectKind.Record"/>.</param>
 /// <param name="Save">The save to answer, for <see cref="EffectKind.AnswerSave"/>.</param>
 /// <param name="Refusal">What refuses the save, for <see cref="EffectKind.AnswerSave"/>: <see langword="null"/> when it is made.</param>
-/// <param name="JournalError">
-/// The file system's failure of a write: for <see cref="EffectKind.EndRun"/>, if one failed, and for
-/// <see cref="EffectKind.AnswerSave"/>, the failure the save is refused with, which the loop wraps in a
-/// <see cref="JournalWriteException"/> holding the current snapshot.
-/// </param>
+/// <param name="JournalError">The file system's failure of a write, for <see cref="EffectKind.EndRun"/>, if one failed.</param>
 /// <param name="GracePeriod">How long the grace period's timer runs, for <see cref="EffectKind.StartGracePeriod"/>.</param>
 internal readonly record struct Effect(
     EffectKind Kind,
@@ -101,7 +99,4 @@ internal readonly record struct Effect(
 
     public static Effect SaveRefused(BuiltTask task, CheckpointSave save, Exception refusal)
         => new(EffectKind.AnswerSave, Task: task, Save: save, Refusal: refusal);
-
-    public static Effect SaveNotWritten(BuiltTask task, CheckpointSave save, Exception failure)
-        => new(EffectKind.AnswerSave, Task: task, Save: save, JournalError: failure);
 }
