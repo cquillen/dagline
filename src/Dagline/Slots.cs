@@ -1,6 +1,3 @@
-using System.Collections.Immutable;
-using System.Collections.ObjectModel;
-
 namespace Dagline;
 
 /// <summary>
@@ -10,12 +7,13 @@ namespace Dagline;
 /// <remarks>
 /// It is not safe to use from several threads at once: <see cref="StepCore"/> owns it and changes it one input at a time.
 /// </remarks>
-/// <param name="limitNames">Every limit the graph names, as <see cref="Graph.LimitNames"/> gives them.</param>
-/// <param name="sizes">The max running tasks and the size of each of those limits.</param>
-internal sealed class Slots(ImmutableArray<LimitName> limitNames, LimitSizes sizes)
+/// <param name="sizes">The max running tasks and the size of each limit the graph names.</param>
+internal sealed class Slots(LimitSizes sizes)
 {
     private readonly int[] _inUse = new int[sizes.Limits.Length];
     private int _running;
+    private int[]? _tally;
+    private int _tallyVersion;
 
     /// <summary>
     /// A number that changes each time a slot is taken or given back, so that a tally of the slots in use can be kept while it
@@ -29,38 +27,25 @@ internal sealed class Slots(ImmutableArray<LimitName> limitNames, LimitSizes siz
     /// </summary>
     public int Tries { get; private set; }
 
-    /// <summary>How many numbers a tally of the slots in use takes: one for the max running tasks, then one for each limit.</summary>
-    public int TallyLength => 1 + _inUse.Length;
-
     private bool IsAtMaxRunningTasks => LimitUse.AreAllHeld(sizes.MaxRunningTasks, _running);
 
     /// <summary>
-    /// Writes the slots in use now to the start of <paramref name="tally"/>: the max running tasks', then each limit's,
-    /// in the order the graph first names them.
+    /// The slots in use now, as a tally <see cref="LimitUses"/> reads: the max running tasks', then each limit's, in the order the
+    /// graph first names them. Until a slot is next taken or given back, every call gives the same array, so the snapshots of
+    /// events that take or give back no slot share one. A change of slots gives a new array: nothing ever changes one handed out.
     /// </summary>
-    public void CopyTo(Span<int> tally)
+    public int[] Tally()
     {
-        tally[0] = _running;
-        _inUse.CopyTo(tally[1..]);
-    }
-
-    /// <summary>The max running tasks with its size and the slots in use that <see cref="CopyTo"/> wrote to <paramref name="tally"/>.</summary>
-    public LimitUse RunningTasksIn(ReadOnlySpan<int> tally) => new(sizes.MaxRunningTasks, tally[0]);
-
-    /// <summary>
-    /// Each limit the graph names with its size and the slots in use that <see cref="CopyTo"/> wrote to <paramref name="tally"/>,
-    /// in the order the graph first names them.
-    /// </summary>
-    public ReadOnlyDictionary<string, LimitUse> LimitsIn(ReadOnlySpan<int> tally)
-    {
-        // A loop, not LINQ: a run takes one of these for every event, and LINQ's delegate and iterator cost more than the dictionary.
-        var limits = new Dictionary<string, LimitUse>(limitNames.Length, LimitName.TextComparer);
-        for (var limit = 0; limit < limitNames.Length; limit++)
+        if (_tally is null || _tallyVersion != Version)
         {
-            limits.Add(limitNames[limit].Text, new LimitUse(sizes.Limits[limit], tally[1 + limit]));
+            var tally = new int[1 + _inUse.Length];
+            tally[0] = _running;
+            _inUse.CopyTo(tally, 1);
+            _tally = tally;
+            _tallyVersion = Version;
         }
 
-        return new(limits);
+        return _tally;
     }
 
     /// <summary>
