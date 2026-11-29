@@ -39,7 +39,6 @@ internal sealed class RunLoop
     private readonly TaskCheckpoints _checkpoints;
     private readonly CancellationTokenSource _tasksTokenSource = new();
     private readonly TaskCompletionSource<RunResult> _result;
-    private readonly TimeSpan _gracePeriod;
     private readonly TimeSpan _reporterWait;
 
     private Exception? _journalError;
@@ -64,7 +63,6 @@ internal sealed class RunLoop
     {
         _host = host;
         _clock = settings.TimeProvider;
-        _gracePeriod = settings.GracePeriod;
         _reporterWait = settings.ReporterWait;
         _journal = journal;
         Inbox = new Inbox(host);
@@ -206,7 +204,7 @@ internal sealed class RunLoop
                     _host.Signal(_tasksTokenSource);
                     break;
                 case EffectKind.StartGracePeriod:
-                    StartGracePeriod();
+                    StartGracePeriod(effect.GracePeriod);
                     break;
                 case EffectKind.EndRun:
                     End(effect.JournalError);
@@ -328,10 +326,11 @@ internal sealed class RunLoop
     }
 
     /// <summary>
-    /// Starts the grace period's timer on the run's clock; its running out is an input. A clock that refuses the timer ends the grace
-    /// period at once, as the input that follows, so the stop is still published before the grace end.
+    /// Starts the grace period's timer on the run's clock, for <paramref name="gracePeriod"/>, the length the core's effect carries:
+    /// the loop holds no grace period of its own. Its running out is an input. A clock that refuses the timer ends the grace period at
+    /// once, as the input that follows, so the stop is still published before the grace end.
     /// </summary>
-    private void StartGracePeriod() => _gracePeriodTimer = StartTimer(_gracePeriod, Input.GracePeriodOver);
+    private void StartGracePeriod(TimeSpan gracePeriod) => _gracePeriodTimer = StartTimer(gracePeriod, Input.GracePeriodOver);
 
     /// <summary>
     /// Starts a timer on the run's clock that posts <paramref name="over"/> once <paramref name="delay"/> has passed, and gives it;
