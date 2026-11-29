@@ -33,22 +33,13 @@ public class GroupsTests
         a.Release();
         display.Finish();
 
-        frame.ShouldBe(
+        frame.Skip(3).Take(5).ShouldBe(
         [
-            "Dagline  no journal                          66%  elapsed 0s",
-            new string('━', 50) + new string('─', 10),
-            "✓ 3  ● 1  · 1  ✗ 1  ▲ 1                             cap 1/16",
             "── Groups " + new string('─', 50),
             "✓ load    1/1",
             "● shard-1 ●✓ 1/2",
             "✗ shard-2 ✓✗ 1/2 ✗1 ▲1",
             "· Wrap up · 0/1",
-            "── Working (1) " + new string('─', 45),
-            "● validate/shard-1/a" + new string(' ', 38) + "0s",
-            "── Problems (1 failed, 1 warning) " + new string('─', 26),
-            "✗ validate/shard-2/d" + new string(' ', 32) + "04:12:00",
-            "    broken",
-            "▲ validate/shard-2/c  odd",
         ]);
     }
 

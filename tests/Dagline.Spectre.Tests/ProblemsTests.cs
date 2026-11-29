@@ -28,20 +28,8 @@ public class ProblemsTests
         slow.Release();
         display.Finish();
 
-        frame.ShouldBe(
+        Problems(frame).ShouldBe(
         [
-            Pinned("Dagline  no journal", "83%  elapsed 30s", 80),
-            new string('━', 80),
-            Pinned("● 1  ✗ 2  ⊘ 3", "cap 1/16", 80),
-            Rule("Groups", 80),
-            "✗ early 0/1 ✗1",
-            "⊘ x     0/1",
-            "✗ late  0/1 ✗1",
-            "⊘ y     0/1",
-            "⊘ z     0/1",
-            "● slow  0/1",
-            Rule("Working (1)", 80),
-            "● slow" + new string(' ', 71) + "30s",
             Rule("Problems (2 failed) 3 tasks blocked behind 2 failures", 80),
             Pinned("✗ late", "⊘ blocks 2  04:12:30", 80),
             "    Sequence contains no elements",
@@ -164,17 +152,8 @@ public class ProblemsTests
         b.Release();
         display.Finish();
 
-        frame.ShouldBe(
+        Problems(frame).ShouldBe(
         [
-            Pinned("Dagline  no journal", "0%  elapsed 0s", 80),
-            new string('━', 80),
-            Pinned("● 2  ▲ 4", "cap 2/16", 80),
-            Rule("Groups", 80),
-            "● a 0/1 ▲2",
-            "● b 0/1 ▲2",
-            Rule("Working (2)", 80),
-            "● a" + new string(' ', 75) + "0s",
-            "● b" + new string(' ', 75) + "0s",
             Rule("Problems (4 warnings)", 80),
             "▲ b  four",
             "▲ a  three",

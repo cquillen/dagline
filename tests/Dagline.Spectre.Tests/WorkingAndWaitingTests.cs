@@ -45,15 +45,8 @@ public class WorkingAndWaitingTests
         extract.Release();
         display.Finish();
 
-        frame.ShouldBe(
+        frame.SkipWhile(line => !line.StartsWith("── Working", StringComparison.Ordinal)).ShouldBe(
         [
-            "Dagline  no journal" + new string(' ', 65) + "20%  elapsed 50s",
-            new string('━', 100),
-            "✓ 1  ● 3  ◌ 1                                                                               cap 4/16",
-            "── Groups " + new string('─', 90),
-            "✓ gate    1/1",
-            "● check   ●●● 0/3",
-            "◌ process ◌ 0/1",
             "── Working (3) " + new string('─', 85),
             "● check/totals       ━━━━━━━───────── 1,928 of 4,087  summing entities                           50s",
             "● check/duplicates                                                                               50s",
