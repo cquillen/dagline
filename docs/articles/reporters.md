@@ -400,13 +400,13 @@ A stopped run prints the stop, the wait for its running tasks and each task the 
 2026-11-11T04:13:40Z waited job for 1m38s
 2026-11-11T04:13:40Z cancelled job in 1m39s
 2026-11-11T04:14:10Z grace period over: letting go of 1 task still running
-2026-11-11T04:14:10Z cancelled slow in 2m10s: still running when the run stopped waiting
+2026-11-11T04:14:10Z cancelled slow in 2m10s: still running when the grace period ended
 2026-11-11T04:14:10Z run ended: stopped in 2m10s
 tasks: 1 pending, 1 ready, 1 succeeded, 2 cancelled
 cancelled: 2
   job at 2026-11-11T04:13:40Z after 1m39s
   slow at 2026-11-11T04:14:10Z after 2m10s
-    message: still running when the run stopped waiting
+    message: still running when the grace period ended
 ```
 
 `job` ended because of the stop. `slow` was still running when the grace period was over, so the run let go of it. `tidy` and `report` were never reached: `tidy` stays pending, since a cancelled task never blocks, and `report` became ready and was not started.
@@ -459,7 +459,7 @@ Every line about an event begins with the time of the event, read from the run's
 
 What to know about them:
 
-- **A settle with no message ends after the duration**, as `succeeded report in 1m15s` and `cancelled job in 1m39s` do. The detail lines of a task that succeeded or was cancelled are not printed. A task the run let go of has the message `still running when the run stopped waiting`.
+- **A settle with no message ends after the duration**, as `succeeded report in 1m15s` and `cancelled job in 1m39s` do. The detail lines of a task that succeeded or was cancelled are not printed. A task the run let go of has the message `still running when the grace period ended`.
 - **One task reads in the singular**: `1 running task` and `1 task still running`.
 - **The text of a wait is one line.** A line break in the text the task gave is printed as a space.
 - **A task that becomes ready is not printed, and neither is progress.** The log has one line when a task starts and one when it settles.
