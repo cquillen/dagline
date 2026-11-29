@@ -101,7 +101,7 @@ public class DrawingFailureTests
             Console = console,
             TimeProvider = new FakeTimeProvider(DisplayRun.RunStart),
         });
-        var stuck = new StuckBefore("run ended: complete", display);
+        var stuck = new HeldBefore(display, "run ended: complete", untilCancelled: true);
         var runClock = new FakeTimeProvider(DisplayRun.RunStart);
         var reporterWait = TimeSpan.FromSeconds(30);
         var run = ScriptedRun.Start(
@@ -123,23 +123,6 @@ public class DrawingFailureTests
 
     private static List<string> Lines(StringWriter writer)
         => [.. writer.ToString().Split(writer.NewLine, StringSplitOptions.RemoveEmptyEntries)];
-
-    /// <summary>
-    /// Hands every event to another reporter, until the event whose line is <paramref name="stuckOn"/>: that call waits until its
-    /// token is cancelled, as a reporter stuck at the end of a run would.
-    /// </summary>
-    private sealed class StuckBefore(string stuckOn, IReporter inner) : IReporter
-    {
-        public async ValueTask OnEventAsync(RunEvent runEvent, Snapshot snapshot, CancellationToken cancellationToken)
-        {
-            if (EventLine.Describe(runEvent) == stuckOn)
-            {
-                await Task.Delay(Timeout.Infinite, cancellationToken);
-            }
-
-            await inner.OnEventAsync(runEvent, snapshot, cancellationToken);
-        }
-    }
 
     private sealed class ThrowingWriter : StringWriter
     {
