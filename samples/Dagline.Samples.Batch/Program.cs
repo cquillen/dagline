@@ -165,7 +165,8 @@ catch (DaglineException exception) when (exception is RunConfigurationException 
 }
 
 // A Ctrl+C drains the run: nothing new starts and the running tasks finish. A Ctrl+C once it is draining, whoever asked for the
-// drain, or a SIGTERM, stops it: the running tasks are told to end, and the run waits for them for its grace period. One more kills the process.
+// drain, or a SIGTERM, stops it: the running tasks are told to end, and the run waits for them for its grace period. One more
+// kills the process.
 using var console = ConsoleStop.Hook(run);
 
 var result = await run.Result;
