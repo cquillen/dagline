@@ -1,15 +1,12 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
 
 public class LimitUseTests
 {
-    // None of these tests has a race. In each, either the test pauses the bodies and reads the snapshot
-    // while nothing can change, or a max running tasks or a limit of 1 lets one body run at a time, so the events can come in one order only.
-    // The last two assert on what a snapshot names, not on what ran at once.
-
     [Test]
-    public async Task The_snapshot_shows_the_max_running_tasks_and_each_limit_the_graph_names_with_its_size_and_slots_in_use()
+    public void The_snapshot_shows_the_max_running_tasks_and_each_limit_the_graph_names_with_its_size_and_slots_in_use()
     {
         var firstLoad = new PausedBody();
         var secondLoad = new PausedBody();
@@ -24,7 +21,7 @@ public class LimitUseTests
         builder.Group("shard-2").Limit("network");
         var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(
+        var run = ScriptedRun.Start(
             builder.Build(),
             new RunOptions
             {
@@ -33,16 +30,14 @@ public class LimitUseTests
                 Limits = new Dictionary<string, int> { ["network"] = 5, ["files"] = 2, ["database"] = 1, ["queue"] = 9 },
                 Reporters = [reporter],
             });
-        var source = await reporter.Source;
-        await firstLoad.Started;
-        await export.Started;
-        await publish.Started;
-        var bodiesPaused = source.Current;
+        run.Pump();
+        (firstLoad.Started.IsCompleted, secondLoad.Started.IsCompleted, export.Started.IsCompleted, publish.Started.IsCompleted).ShouldBe((true, false, true, true));
+        var bodiesPaused = run.Run.Current;
         firstLoad.Release();
         secondLoad.Release();
         export.Release();
         publish.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.Zero);
 
         bodiesPaused[held.Path].Status.ShouldBe(NodeStatus.Ready);
         (bodiesPaused.RunningTasks.Size, bodiesPaused.RunningTasks.InUse, bodiesPaused.RunningTasks.IsFull).ShouldBe((3, 3, true));
@@ -57,14 +52,14 @@ public class LimitUseTests
     }
 
     [Test]
-    public async Task A_task_takes_its_slots_when_it_starts_and_gives_them_back_when_it_succeeds()
+    public void A_task_takes_its_slots_when_it_starts_and_gives_them_back_when_it_succeeds()
     {
         var builder = new GraphBuilder();
         builder.Task("load-1", _ => Task.CompletedTask).Limit("database");
         builder.Task("load-2", _ => Task.CompletedTask).Limit("database");
         var reporter = new RecordingReporter();
 
-        var result = await Runner.RunAsync(
+        var run = ScriptedRun.Start(
             builder.Build(),
             new RunOptions
             {
@@ -72,6 +67,8 @@ public class LimitUseTests
                 Limits = new Dictionary<string, int> { ["database"] = 1 },
                 Reporters = [reporter],
             });
+        run.Pump();
+        var result = run.Finish(TimeSpan.Zero);
 
         // The snapshot handed with an event is the run as of that event, so it shows the slots as the event left them.
         result.Outcome.ShouldBe(RunOutcome.Complete);
@@ -89,7 +86,7 @@ public class LimitUseTests
     }
 
     [Test]
-    public async Task A_task_that_fails_gives_its_slots_back_so_a_task_held_behind_it_starts_and_a_blocked_task_takes_none()
+    public void A_task_that_fails_gives_its_slots_back_so_a_task_held_behind_it_starts_and_a_blocked_task_takes_none()
     {
         var builder = new GraphBuilder();
         var failing = builder.Task("load-1", _ => throw new InvalidOperationException("no entities to load")).Limit("database");
@@ -98,7 +95,7 @@ public class LimitUseTests
         builder.Task("export", _ => Task.CompletedTask);
         var reporter = new RecordingReporter();
 
-        var result = await Runner.RunAsync(
+        var run = ScriptedRun.Start(
             builder.Build(),
             new RunOptions
             {
@@ -107,6 +104,8 @@ public class LimitUseTests
                 Limits = new Dictionary<string, int> { ["database"] = 1 },
                 Reporters = [reporter],
             });
+        run.Pump();
+        var result = run.Finish(TimeSpan.Zero);
 
         // load-2 is held by the max running tasks and by the limit, and export by the max running tasks alone, until the failed task gives both back.
         result.Outcome.ShouldBe(RunOutcome.Incomplete);
@@ -128,20 +127,22 @@ public class LimitUseTests
     }
 
     [Test]
-    public async Task Each_node_shows_the_limits_named_on_it_and_not_those_it_inherits()
+    public void Each_node_shows_the_limits_named_on_it_and_not_those_it_inherits()
     {
         var builder = new GraphBuilder();
         var shard = builder.Group("shard-1").Limit("network").Limit("database").Limit("network");
         var load = shard.Task("load", _ => Task.CompletedTask).Limit("files");
         var verify = shard.Task("verify", _ => Task.CompletedTask);
 
-        var result = await Runner.RunAsync(
+        var run = ScriptedRun.Start(
             builder.Build(),
             new RunOptions
             {
                 Journal = Journal.None,
                 Limits = new Dictionary<string, int> { ["network"] = 1, ["database"] = 1, ["files"] = 1 },
             });
+        run.Pump();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Snapshot[shard.Path].Limits.ShouldBe(["network", "database"]);
         result.Snapshot[load.Path].Limits.ShouldBe(["files"]);
@@ -150,14 +151,16 @@ public class LimitUseTests
     }
 
     [Test]
-    public async Task A_graph_that_names_no_limit_has_only_the_max_running_tasks_which_default_to_sixteen()
+    public void A_graph_that_names_no_limit_has_only_the_max_running_tasks_which_default_to_sixteen()
     {
         var builder = new GraphBuilder();
         builder.Task("prepare", _ => Task.CompletedTask);
 
-        var result = await Runner.RunAsync(
+        var run = ScriptedRun.Start(
             builder.Build(),
             new RunOptions { Journal = Journal.None, Limits = new Dictionary<string, int> { ["database"] = 2 } });
+        run.Pump();
+        var result = run.Finish(TimeSpan.Zero);
 
         (result.Snapshot.RunningTasks.Size, result.Snapshot.RunningTasks.InUse).ShouldBe((16, 0));
         result.Snapshot.Limits.ShouldBeEmpty();
