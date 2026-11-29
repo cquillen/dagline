@@ -1,4 +1,4 @@
-namespace Dagline.TestSupport;
+namespace Dagline.Tests;
 
 /// <summary>Reads counts as a dictionary of every status, in lifecycle order, so a test can compare them with one written out.</summary>
 public static class CountsByStatus

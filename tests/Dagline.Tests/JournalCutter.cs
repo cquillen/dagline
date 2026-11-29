@@ -1,4 +1,4 @@
-namespace Dagline.TestSupport;
+namespace Dagline.Tests;
 
 /// <summary>
 /// Simulates a killed process on a real journal: copies the journal of a run and cuts the copy short, at every line boundary and once

@@ -14,6 +14,19 @@ public static class JournalEntries
     /// </summary>
     /// <param name="journalFile">The full path of the journal file.</param>
     public static IReadOnlyList<string> Read(string journalFile)
+        => [.. WholeLines(journalFile).Select(line => JournalLine.Of(line).Describe())];
+
+    /// <summary>
+    /// Every whole line of the journal at <paramref name="journalFile"/>, as the kind of its entry, as the line names it, such as
+    /// <c>runEnded</c>, and the names of the line's members, <c>entry</c> included, in the order the line holds them. It is for
+    /// the one test that a line holds no member its entry does not declare: a member written but never read survives every
+    /// round trip, so only the raw line can show it. A final line that a killed process left short is left out.
+    /// </summary>
+    /// <param name="journalFile">The full path of the journal file.</param>
+    public static IReadOnlyList<(string Entry, IReadOnlyList<string> Fields)> Fields(string journalFile)
+        => [.. WholeLines(journalFile).Select(line => (JournalLine.Of(line).Kind, JournalLine.FieldsOf(line)))];
+
+    private static string[] WholeLines(string journalFile)
     {
         string text;
         using (var reading = new FileStream(journalFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
@@ -23,6 +36,6 @@ public static class JournalEntries
         }
 
         var wholeLines = text[..(text.LastIndexOf('\n') + 1)];
-        return [.. wholeLines.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => JournalLine.Of(line).Describe())];
+        return wholeLines.Split('\n', StringSplitOptions.RemoveEmptyEntries);
     }
 }

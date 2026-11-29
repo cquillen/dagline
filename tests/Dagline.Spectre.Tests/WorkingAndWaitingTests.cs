@@ -11,7 +11,7 @@ public class WorkingAndWaitingTests
         var totals = new PausedBody();
         var duplicates = new PausedBody();
         var crossCheck = new PausedBody();
-        var extract = new PausedBody();
+        var extract = new WaitingBody("external job", status: "job 48067 running");
         var builder = new GraphBuilder();
         var first = builder.Task("gate", gate.Body);
         var check = builder.Group("check");
@@ -28,12 +28,7 @@ public class WorkingAndWaitingTests
             context.SetStatusText("cross-checking");
             return crossCheck.Body(context);
         }).After(first);
-        builder.Group("process").Task("extract", async context =>
-        {
-            context.SetStatusText("job 48067 running");
-            using var wait = context.BeginWaiting("external job");
-            await extract.Body(context);
-        });
+        builder.Group("process").Task("extract", extract.Body);
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 100, 32);
         await totals.Started;
@@ -155,13 +150,13 @@ public class WorkingAndWaitingTests
     {
         WaitingBody[] waits =
         [
-            new("job 1", status: "job 48067 running"),
-            new("job 2\nqueued"),
-            new("job 3"),
-            new("job 4"),
-            new("job 5"),
-            new("job 6"),
-            new("job 7"),
+            new("job 1", status: "job 48067 running", beginsAtOnce: false),
+            new("job 2\nqueued", beginsAtOnce: false),
+            new("job 3", beginsAtOnce: false),
+            new("job 4", beginsAtOnce: false),
+            new("job 5", beginsAtOnce: false),
+            new("job 6", beginsAtOnce: false),
+            new("job 7", beginsAtOnce: false),
         ];
         var builder = new GraphBuilder();
         var load = builder.Group("load");
@@ -214,7 +209,7 @@ public class WorkingAndWaitingTests
     [Test]
     public async Task A_waiting_task_whose_status_text_was_set_empty_shows_its_waiting_text()
     {
-        var wait = new WaitingBody("job 17", status: "");
+        var wait = new WaitingBody("job 17", status: "", beginsAtOnce: false);
         var builder = new GraphBuilder();
         builder.Task("poll", wait.Body);
 
@@ -245,32 +240,5 @@ public class WorkingAndWaitingTests
         running.ShouldContain(line => line.StartsWith("── Working (1) ", StringComparison.Ordinal));
         running.ShouldNotContain(line => line.StartsWith("── Waiting", StringComparison.Ordinal));
         running[^1].ShouldStartWith("● a ");
-    }
-
-    /// <summary>A task body that begins waiting when the test says so, then pauses until released.</summary>
-    private sealed class WaitingBody(string text, string? status = null)
-    {
-        private readonly TaskCompletionSource _begin = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly PausedBody _paused = new();
-
-        public void Begin() => _begin.TrySetResult();
-
-        public void Release()
-        {
-            Begin();
-            _paused.Release();
-        }
-
-        public async Task Body(TaskContext context)
-        {
-            await _begin.Task;
-            if (status is not null)
-            {
-                context.SetStatusText(status);
-            }
-
-            using var wait = context.BeginWaiting(text);
-            await _paused.Body(context);
-        }
     }
 }

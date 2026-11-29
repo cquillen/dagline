@@ -1,6 +1,7 @@
 using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
+using static Dagline.Tests.TestGraphs;
 
 namespace Dagline.Tests;
 
@@ -17,7 +18,7 @@ public class EndingEarlyTests
     {
         var prepare = new PausedBody();
         var reporter = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(prepare), Options(reporter, TimeSpan.Zero));
+        var run = ScriptedRun.Start(Chain(prepare.Body, Succeeds), Options(reporter, TimeSpan.Zero));
         run.Pump();
 
         run.Run.Stop();
@@ -49,7 +50,7 @@ public class EndingEarlyTests
     {
         var prepare = new PausedBody();
         var reporter = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(prepare), Options(reporter, TimeSpan.Zero));
+        var run = ScriptedRun.Start(Chain(prepare.Body, Succeeds), Options(reporter, TimeSpan.Zero));
         run.Pump();
 
         prepare.Release();
@@ -78,7 +79,7 @@ public class EndingEarlyTests
     {
         var prepare = new PausedBody();
         var reporter = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(prepare), Options(reporter, TimeSpan.Zero));
+        var run = ScriptedRun.Start(Chain(prepare.Body, Succeeds), Options(reporter, TimeSpan.Zero));
         run.Pump();
 
         run.Run.Drain();
@@ -107,7 +108,7 @@ public class EndingEarlyTests
     {
         var prepare = new PausedBody();
         var reporter = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(prepare), Options(reporter, TimeSpan.Zero));
+        var run = ScriptedRun.Start(Chain(prepare.Body, Succeeds), Options(reporter, TimeSpan.Zero));
         run.Pump();
 
         prepare.Release();
@@ -136,7 +137,7 @@ public class EndingEarlyTests
         var prepare = new PausedBody();
         var reporter = new RecordingReporter();
         using var stop = new CancellationTokenSource();
-        var run = ScriptedRun.Start(Chain(prepare), Options(reporter, Timeout.InfiniteTimeSpan), stop.Token);
+        var run = ScriptedRun.Start(Chain(prepare.Body, Succeeds), Options(reporter, Timeout.InfiniteTimeSpan), stop.Token);
         run.Pump();
 
         run.Run.Drain();
@@ -176,7 +177,7 @@ public class EndingEarlyTests
         var prepare = new PausedBody();
         var reporter = new RecordingReporter();
         using var stop = new CancellationTokenSource();
-        var run = ScriptedRun.Start(Chain(prepare), Options(reporter, TimeSpan.FromSeconds(30)) with { TimeProvider = clock }, stop.Token);
+        var run = ScriptedRun.Start(Chain(prepare.Body, Succeeds), Options(reporter, TimeSpan.FromSeconds(30)) with { TimeProvider = clock }, stop.Token);
         run.Pump();
 
         await stop.CancelAsync();
@@ -215,7 +216,7 @@ public class EndingEarlyTests
         var clock = new FakeTimeProvider(_runStart);
         var prepare = new PausedBody();
         var reporter = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(prepare), Options(reporter, Timeout.InfiniteTimeSpan) with { TimeProvider = clock });
+        var run = ScriptedRun.Start(Chain(prepare.Body, Succeeds), Options(reporter, Timeout.InfiniteTimeSpan) with { TimeProvider = clock });
         run.Pump();
 
         run.Run.Stop();
@@ -285,7 +286,7 @@ public class EndingEarlyTests
     public async Task The_tasks_token_is_signalled_before_the_run_s_result_is_available()
     {
         var prepare = new PausedBody();
-        var run = ScriptedRun.Start(Chain(prepare), Options(new RecordingReporter(), TimeSpan.Zero));
+        var run = ScriptedRun.Start(Chain(prepare.Body, Succeeds), Options(new RecordingReporter(), TimeSpan.Zero));
         run.Pump();
         var token = (await prepare.Started).CancellationToken;
         bool? signalledAtTheResult = null;
@@ -309,7 +310,7 @@ public class EndingEarlyTests
         using var stop = new CancellationTokenSource();
 
         var running = Runner.Start(
-            Chain(prepare),
+            Chain(prepare.Body, Succeeds),
             new RunOptions { Journal = Journal.None, Reporters = [reporter], GracePeriod = Timeout.InfiniteTimeSpan },
             stop.Token);
         var context = await prepare.Started;
@@ -333,19 +334,11 @@ public class EndingEarlyTests
         using var stop = new CancellationTokenSource();
         await stop.CancelAsync();
 
-        var result = await Runner.RunAsync(Chain(prepare), Options(reporter, TimeSpan.Zero), stop.Token);
+        var result = await Runner.RunAsync(Chain(prepare.Body, Succeeds), Options(reporter, TimeSpan.Zero), stop.Token);
 
         result.Outcome.ShouldBe(RunOutcome.Stopped);
         reporter.Lines.ShouldBe(["run started", "prepare: pending -> ready", "stop requested", "run ended: stopped"]);
         prepare.Started.IsCompleted.ShouldBeFalse();
-    }
-
-    private static Graph Chain(PausedBody prepare)
-    {
-        var builder = new GraphBuilder();
-        var prepareTask = builder.Task("prepare", prepare.Body);
-        builder.Task("load", _ => Task.CompletedTask).Requires(prepareTask);
-        return builder.Build();
     }
 
     private static RunOptions Options(RecordingReporter reporter, TimeSpan gracePeriod)

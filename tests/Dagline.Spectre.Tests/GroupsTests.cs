@@ -56,8 +56,8 @@ public class GroupsTests
     public async Task When_the_two_level_rows_do_not_fit_there_is_a_row_per_top_level_node()
     {
         var x = new PausedBody();
-        var e = new PausedBody();
-        var f = new PausedBody();
+        var e = new WaitingBody("job");
+        var f = new WaitingBody("job");
         var builder = new GraphBuilder();
         var prepare = builder.Group("prepare");
         prepare.Task("p1", _ => Task.CompletedTask);
@@ -76,8 +76,8 @@ public class GroupsTests
         }
 
         var process = builder.Group("process");
-        process.Group("shard-1").Task("e", Waiting(e));
-        process.Group("shard-2").Task("f", Waiting(f));
+        process.Group("shard-1").Task("e", e.Body);
+        process.Group("shard-2").Task("f", f.Body);
         var finish = builder.Group("finish");
         finish.Task("t1", _ => Task.CompletedTask).After(process);
         finish.Task("t2", _ => Task.CompletedTask).After(process);
@@ -239,10 +239,4 @@ public class GroupsTests
         display.Screen.Frames.ShouldBeGreaterThanOrEqualTo(1);
         display.Summary.ShouldContain(line => line.StartsWith("Run complete", StringComparison.Ordinal));
     }
-
-    private static TaskBody Waiting(PausedBody body) => async context =>
-    {
-        using var waiting = context.BeginWaiting("job");
-        await body.Body(context);
-    };
 }

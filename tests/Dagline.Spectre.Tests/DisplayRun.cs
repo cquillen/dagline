@@ -31,11 +31,11 @@ internal sealed class DisplayRun : IAsyncDisposable
 
     private readonly ScriptedRun _scripted;
     private readonly HandledLines _handled;
-    private readonly HeldReporter? _held;
+    private readonly HeldBefore? _held;
     private readonly Size _size;
     private readonly List<(int At, Size Size)> _resizes = [];
 
-    private DisplayRun(FakeTimeProvider clock, TestConsole console, HandledLines handled, HeldReporter? held, ScriptedRun scripted)
+    private DisplayRun(FakeTimeProvider clock, TestConsole console, HandledLines handled, HeldBefore? held, ScriptedRun scripted)
     {
         Clock = clock;
         Console = console;
@@ -85,7 +85,7 @@ internal sealed class DisplayRun : IAsyncDisposable
         var clock = new FakeTimeProvider(RunStart);
         var console = new TestConsole().Size(new Size(width, height)).EmitAnsiSequences();
         IReporter display = SpectreReporter.Create(new SpectreOptions { Display = DisplayMode.Force, Ascii = ascii, Console = console, TimeProvider = clock });
-        var held = holdBefore is null ? null : new HeldReporter(display, holdBefore);
+        var held = holdBefore is null ? null : new HeldBefore(display, holdBefore);
         var handled = new HandledLines(held ?? display);
         var runOptions = (options ?? new RunOptions { Journal = Journal.None }) with { TimeProvider = clock, Reporters = [handled] };
 
@@ -166,26 +166,6 @@ internal sealed class DisplayRun : IAsyncDisposable
         {
             await inner.OnEventAsync(runEvent, snapshot, cancellationToken);
             _lines.Add(EventLine.Describe(runEvent));
-        }
-    }
-
-    /// <summary>A reporter that hands events on to another and holds back one event, and every one after it, until released.</summary>
-    private sealed class HeldReporter(IReporter inner, string holdBefore) : IReporter
-    {
-        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private bool _holding;
-
-        public void Release() => _released.TrySetResult();
-
-        public async ValueTask OnEventAsync(RunEvent runEvent, Snapshot snapshot, CancellationToken cancellationToken)
-        {
-            _holding |= EventLine.Describe(runEvent) == holdBefore;
-            if (_holding)
-            {
-                await _released.Task.WaitAsync(cancellationToken);
-            }
-
-            await inner.OnEventAsync(runEvent, snapshot, cancellationToken);
         }
     }
 }

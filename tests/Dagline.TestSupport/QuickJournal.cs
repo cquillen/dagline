@@ -6,7 +6,7 @@ namespace Dagline.TestSupport;
 /// </summary>
 /// <remarks>
 /// Every entry reaches the file at the same moments as with the default, so what the test reads back, lists or continues is the
-/// same, but no flush to the disk is made, so the test is not bound by a slow disk and needs no <see cref="DiskHeavy"/> mark.
+/// same, but no flush to the disk is made, so the test is not bound by a slow disk and needs no <c>[NotInParallel(DiskHeavy.Key)]</c> mark.
 /// </remarks>
 public static class QuickJournal
 {

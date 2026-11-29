@@ -1,6 +1,7 @@
 using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
+using static Dagline.Tests.TestGraphs;
 
 namespace Dagline.Tests;
 
@@ -17,10 +18,10 @@ public class ReporterStopTests
     public void With_no_cancellation_the_run_waits_for_a_slow_reporter_and_never_cancels_its_token()
     {
         var clock = new FakeTimeProvider(_runStart);
-        var slow = new HeldReporter("run started");
+        var slow = RecordingReporter.HeldAt("run started");
         var watching = new RecordingReporter();
         using var stop = new CancellationTokenSource();
-        var run = ScriptedRun.Start(Chain(), Options(clock, slow, watching), stop.Token);
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, slow, watching), stop.Token);
 
         run.Pump();
         watching.Lines[^1].ShouldBe("run ended: complete");
@@ -39,10 +40,10 @@ public class ReporterStopTests
     public async Task A_token_cancelled_during_the_wait_for_reporters_drops_no_reporter_and_the_reporter_wait_still_ends_the_wait()
     {
         var clock = new FakeTimeProvider(_runStart);
-        var stuck = new HeldReporter("prepare: ready -> running");
+        var stuck = RecordingReporter.HeldAt("prepare: ready -> running");
         var watching = new RecordingReporter();
         using var stop = new CancellationTokenSource();
-        var run = ScriptedRun.Start(Chain(), Options(clock, stuck, watching), stop.Token);
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, stuck, watching), stop.Token);
         run.Pump();
 
         await stop.CancelAsync();
@@ -70,7 +71,7 @@ public class ReporterStopTests
         var load = new StoppedBody();
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
-        var stuck = new HeldReporter("run started");
+        var stuck = RecordingReporter.HeldAt("run started");
         var watching = new RecordingReporter();
         using var stop = new CancellationTokenSource();
         var run = ScriptedRun.Start(builder.Build(), Options(clock, stuck, watching), stop.Token);
@@ -98,7 +99,7 @@ public class ReporterStopTests
         var prepare = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("prepare", prepare.Body);
-        var slow = new HeldReporter("run ended: complete");
+        var slow = RecordingReporter.HeldAt("run ended: complete");
         using var stop = new CancellationTokenSource();
         var run = ScriptedRun.Start(builder.Build(), Options(clock, slow), stop.Token);
         run.Pump();
@@ -120,43 +121,6 @@ public class ReporterStopTests
         slow.Tokens.ShouldAllBe(token => !token.IsCancellationRequested);
     }
 
-    private static Graph Chain()
-    {
-        var builder = new GraphBuilder();
-        var prepare = builder.Task("prepare", _ => Task.CompletedTask);
-        builder.Task("publish", _ => Task.CompletedTask).Requires(prepare);
-        return builder.Build();
-    }
-
     private static RunOptions Options(FakeTimeProvider clock, params IReporter[] reporters)
         => new() { Journal = Journal.None, Reporters = reporters, TimeProvider = clock, ReporterWait = _reporterWait };
-
-    /// <summary>
-    /// For a scripted run: keeps a line and the token for every event it is handed, and holds the call for the event whose line
-    /// is <paramref name="holdsOn"/> open, ignoring its token as a stuck reporter would, until the test releases it. The held call
-    /// resumes on the pump that delivers to it.
-    /// </summary>
-    private sealed class HeldReporter(string holdsOn) : IReporter
-    {
-        private readonly List<string> _lines = [];
-        private readonly List<CancellationToken> _tokens = [];
-        private readonly TaskCompletionSource _released = new();
-
-        public IReadOnlyList<string> Lines => _lines;
-
-        public IReadOnlyList<CancellationToken> Tokens => _tokens;
-
-        public void Release() => _released.TrySetResult();
-
-        public async ValueTask OnEventAsync(RunEvent runEvent, Snapshot snapshot, CancellationToken cancellationToken)
-        {
-            var line = EventLine.Describe(runEvent);
-            _lines.Add(line);
-            _tokens.Add(cancellationToken);
-            if (line == holdsOn)
-            {
-                await _released.Task;
-            }
-        }
-    }
 }

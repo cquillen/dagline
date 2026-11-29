@@ -12,7 +12,7 @@ public class AsciiTests
     {
         using var temporary = new TemporaryDirectory();
         var work = new PausedBody();
-        var wait = new PausedBody();
+        var wait = new WaitingBody("job → 17");
         var cancel = new PausedBody();
         using var stop = new CancellationTokenSource();
         var builder = new GraphBuilder();
@@ -28,11 +28,7 @@ public class AsciiTests
             context.SetStatusText("a long status text… that the ellipsis has to cut off before the time at the end");
             return work.Body(context);
         });
-        builder.Task("wait", async context =>
-        {
-            using var job = context.BeginWaiting("job → 17");
-            await wait.Body(context);
-        });
+        builder.Task("wait", wait.Body);
         builder.Task("cancel", async context =>
         {
             context.SetMessage("arrêté");
