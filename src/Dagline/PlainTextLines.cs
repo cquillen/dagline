@@ -156,6 +156,7 @@ internal static class PlainTextLines
             Counts(snapshot),
             .. Section("failed", snapshot.Failed, task => Entry(task, snapshot.TryGetBlocked(task.Path, out var blocked) ? blocked : null)),
             .. Section("cancelled", snapshot.Cancelled, task => Entry(task, blocked: null)),
+            .. Section("not reached", snapshot.NeverReached, task => [$"  {task.Path}"]),
             .. Warnings(snapshot),
             .. LeftForALaterRun(snapshot),
             .. Section("set aside", snapshot.SetAside, path => [$"  {path}"]),
