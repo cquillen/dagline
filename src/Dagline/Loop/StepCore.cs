@@ -127,7 +127,7 @@ internal sealed class StepCore
         _limits = graph.LimitNames
             .Zip(settings.Sizes.Limits)
             .ToDictionary(limit => limit.First.Text, limit => limit.Second, LimitName.TextComparer);
-        _slots = new Slots(graph.LimitNames, settings.Sizes);
+        _slots = new Slots(settings.Sizes);
         _held = new HeldTasks(graph, _slots);
         _dependencies = new UnmetDependencies(graph);
         _isPending = task => InstanceOf(task).Status is NodeStatus.Pending;
@@ -150,14 +150,16 @@ internal sealed class StepCore
         _snapshots = new SnapshotTaker(
             graph.Nodes.Select(node => atTheStart[node.Position] ?? _rollUp.SnapshotOf((BuiltGroup)node)),
             graph.Positions,
-            _slots,
+            new LimitUses(graph.LimitNames, settings.Sizes),
             new SnapshotJournal(journal?.NextRun)
             {
                 SetAside = [.. _continuation.SetAside.Select(task => task.Path)],
                 JournalPathsNotInGraph = _continuation.PathsNotInGraph,
                 JournalPathsNotInGraphUnsucceeded = _continuation.PathsNotInGraphUnsucceeded,
             },
-            Samples);
+            position => _instances[position]!.ToNodeSnapshot(),
+            position => Samples[position].Version,
+            position => Samples[position].Read());
     }
 
     /// <summary>
@@ -967,7 +969,10 @@ internal sealed class StepCore
         }
     }
 
-    /// <summary>Records a task as it is after a change to its instance, for the next snapshot, and tells the roll-up of the change.</summary>
+    /// <summary>
+    /// Records a task as it is after a change to its instance, for the next snapshot, and tells the roll-up what the change means
+    /// for the counts: its move of status or its wait's begin or end, if either, then the task's warning count, after every change.
+    /// </summary>
     private void Apply(BuiltTask task, TaskChange change)
     {
         if (change.Task is { } node)
@@ -976,10 +981,20 @@ internal sealed class StepCore
         }
         else
         {
-            _snapshots.Record(task.Position, InstanceOf(task));
+            _snapshots.Record(task.Position);
         }
 
-        _rollUp.TaskChanged(task, change.Event, InstanceOf(task).WarningCount);
+        if (change.Move is { } move)
+        {
+            _rollUp.TaskMoved(task, move.From, move.To);
+        }
+
+        if (change.WaitBegan is { } began)
+        {
+            _rollUp.TaskWaitChanged(task, began);
+        }
+
+        _rollUp.WarningCountIs(task, InstanceOf(task).WarningCount);
     }
 
     /// <summary>Publishes an event now, with what has changed in the snapshot since the last event.</summary>
@@ -999,7 +1014,7 @@ internal sealed class StepCore
     {
         TakeCountsBeyondKept();
         _rollUp.HandOverChanged(_snapshots);
-        return _snapshots.Close(_milestones, _rollUp.RunCounts);
+        return _snapshots.Close(_milestones, _rollUp.RunCounts, _slots.Tally());
     }
 
     // Indexed by position among the nodes, so a group's place is empty.

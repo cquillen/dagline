@@ -2,19 +2,20 @@ namespace Dagline;
 
 /// <summary>
 /// The roll-up of one run: the run's counts, derived from all its tasks, and each group's status, counts, waiting and warnings,
-/// derived from the tasks beneath it. <see cref="StepCore"/> tells it each change to a task, and asks it what the run's counts are,
+/// derived from the tasks beneath it. The run's step core tells it each change to a task, and asks it what the run's counts are,
 /// what status and counts a group has, which groups settled and how each changed group now looks.
 /// </summary>
 /// <remarks>
 /// <para>
-/// It is told every change to a task, and works out for itself what the change means: a change of status and the begin or end of a
-/// wait are counted in the run and in every group above the task, and a warning, kept or beyond the number kept, is counted in every
-/// group above the task, from the task's warning count. Any other change, such as progress, touches no group.
+/// It is told what each change to a task means for the counts: a move of status and the begin or end of a wait are counted in the
+/// run and in every group above the task, and the task's warning count after every change is compared with the last it was told,
+/// so a warning, kept or beyond the number kept, is counted in every group above the task. Any other change, such as progress,
+/// touches no group.
 /// </para>
 /// <para>
 /// A task may be given warnings very often, so a group is recorded as changed once until the changes are handed over, a group's
 /// counts are copied once until they next change, and the groups above a task are walked without allocating.
-/// It is not thread-safe: <see cref="StepCore"/> owns it.
+/// It is not thread-safe: the step core owns it.
 /// </para>
 /// </remarks>
 internal sealed class RollUp
@@ -127,33 +128,16 @@ internal sealed class RollUp
         };
 
     /// <summary>
-    /// A task has changed: <paramref name="produced"/> is the event the change produced, if any, and
-    /// <paramref name="warningCount"/> the task's warning count as it is now. The kind of change is decided once, from its event: a change of status, or the begin or end of a wait, is counted in the run
-    /// and in every group above the task. A warning, whether kept or beyond the number kept, is then counted in every group above
-    /// the task, from the task's warning count. Each group so changed is recorded, once, for <see cref="HandOverChanged"/>, and each
-    /// one a change of status settled for <see cref="TakeSettled"/>.
+    /// A task's status has moved from <paramref name="from"/> to <paramref name="to"/>: the move is counted in the run and in every
+    /// group above the task, each such group is recorded, once, for <see cref="HandOverChanged"/>, and each one the move settled for
+    /// <see cref="TakeSettled"/>.
     /// </summary>
-    public void TaskChanged(BuiltTask task, RunEvent? produced, int warningCount)
+    public void TaskMoved(BuiltTask task, NodeStatus from, NodeStatus to)
     {
-        switch (produced)
-        {
-            case TaskStatusChanged moved:
-                CountMove(task, moved);
-                break;
-            case WaitingChanged waited:
-                CountWait(task, waited);
-                break;
-        }
-
-        CountWarnings(task, warningCount);
-    }
-
-    private void CountMove(BuiltTask task, TaskStatusChanged moved)
-    {
-        _run.Move(moved.From, moved.To);
+        _run.Move(from, to);
         foreach (var group in task.Groups)
         {
-            _groupCounts[group]!.Move(moved.From, moved.To);
+            _groupCounts[group]!.Move(from, to);
             MarkChanged(group);
 
             // Only a task that had not settled changes status, so a group that comes out settled has settled with this change.
@@ -164,17 +148,26 @@ internal sealed class RollUp
         }
     }
 
-    private void CountWait(BuiltTask task, WaitingChanged waited)
+    /// <summary>
+    /// A task's wait has begun, when <paramref name="began"/>, or ended: it is counted in the run and in every group above the task,
+    /// and each such group is recorded, once, for <see cref="HandOverChanged"/>.
+    /// </summary>
+    public void TaskWaitChanged(BuiltTask task, bool began)
     {
-        _run.Count(waited);
+        _run.Count(began);
         foreach (var group in task.Groups)
         {
-            _groupCounts[group]!.Count(waited);
+            _groupCounts[group]!.Count(began);
             MarkChanged(group);
         }
     }
 
-    private void CountWarnings(BuiltTask task, int warningCount)
+    /// <summary>
+    /// A task has changed and its warning count is now <paramref name="warningCount"/>. The warnings it added since the count it last
+    /// gave, kept or beyond the number kept, are counted in every group above the task, and each group so changed is recorded, once,
+    /// for <see cref="HandOverChanged"/>. A count that has not changed touches no group.
+    /// </summary>
+    public void WarningCountIs(BuiltTask task, int warningCount)
     {
         var warned = warningCount - _warningsOf[task.Position];
         if (warned == 0)

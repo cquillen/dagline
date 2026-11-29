@@ -179,8 +179,5 @@ internal sealed class TaskSample
     }
 }
 
-/// <summary>A task's progress as read at one instant, with the version of its sample it was read at.</summary>
-internal readonly record struct ProgressSample(int Version, string? StatusText, long? Count, long? Total);
-
 /// <summary>How many warnings, and how many detail lines, a task has added beyond those kept, in all.</summary>
 internal readonly record struct CountsBeyondKept(int Warnings, int Detail);
