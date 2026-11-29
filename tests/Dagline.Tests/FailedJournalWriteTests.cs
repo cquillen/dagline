@@ -418,6 +418,82 @@ public class FailedJournalWriteTests
         error.Event.ShouldBeOfType<RunEnded>().Outcome.ShouldBe(RunOutcome.Unrecorded);
     }
 
+    [Test]
+    public void The_stop_Dagline_applies_after_a_failed_write_has_the_reason_journal_write_failed()
+    {
+        using var temporary = new TemporaryDirectory();
+        var fails = new PausedBody();
+        var slow = new StoppedBody();
+        var builder = new GraphBuilder();
+        builder.Task("fails", fails.Body);
+        builder.Task("slow", slow.Body);
+        var reporter = new RecordingReporter();
+        var journal = JournalWriteFailure.SettleOf("fails").In(QuickJournal.New(temporary.Path));
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = journal, Reporters = [reporter] });
+        run.Pump();
+
+        fails.Release();
+        var result = run.Finish(TimeSpan.Zero);
+
+        var requested = reporter.Events.ToList().FindIndex(runEvent => runEvent is StopRequested);
+        reporter.Snapshots[requested].Stop!.Reason.ShouldBe(StopReason.JournalWriteFailed);
+        result.Snapshot.Stop!.Reason.ShouldBe(StopReason.JournalWriteFailed);
+    }
+
+    [Test]
+    public void A_write_that_fails_after_the_app_stopped_the_run_leaves_the_reason_app_asked()
+    {
+        using var temporary = new TemporaryDirectory();
+        var slow = new StoppedBody();
+        var builder = new GraphBuilder();
+        builder.Task("slow", slow.Body);
+        var reporter = new RecordingReporter();
+        var journal = JournalWriteFailure.SettleOf("slow").In(QuickJournal.New(temporary.Path));
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = journal, Reporters = [reporter] });
+        run.Pump();
+
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
+
+        result.JournalError.ShouldBeOfType<IOException>();
+        reporter.Events.OfType<StopRequested>().ShouldHaveSingleItem().By.ShouldBe(StopRequester.App);
+        result.Snapshot.Stop!.Reason.ShouldBe(StopReason.AppAsked);
+    }
+
+    [Test]
+    public void A_run_whose_end_alone_could_not_be_written_says_the_journal_lists_it_as_died()
+    {
+        using var temporary = new TemporaryDirectory();
+        var builder = new GraphBuilder();
+        builder.Task("load", _ => Task.CompletedTask);
+        var reporter = new RecordingReporter();
+        var journal = JournalWriteFailure.EndOfRun().In(QuickJournal.New(temporary.Path));
+
+        var result = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = journal, Reporters = [reporter] }).Finish(TimeSpan.Zero);
+
+        var ended = reporter.Events.OfType<RunEnded>().Single();
+        (ended.Outcome, ended.JournalError).ShouldBe((RunOutcome.Complete, result.JournalError));
+        ended.JournalError.ShouldBeOfType<IOException>();
+        ended.JournalListsTheRunAsDied.ShouldBeTrue();
+    }
+
+    [Test]
+    public void An_unrecorded_run_does_not_say_the_journal_lists_it_as_died()
+    {
+        using var temporary = new TemporaryDirectory();
+        var builder = new GraphBuilder();
+        builder.Task("load", _ => Task.CompletedTask);
+        var reporter = new RecordingReporter();
+        var journal = JournalWriteFailure.SettleOf("load").In(QuickJournal.New(temporary.Path));
+
+        ScriptedRun.Start(builder.Build(), new RunOptions { Journal = journal, Reporters = [reporter] }).Finish(TimeSpan.Zero);
+
+        var ended = reporter.Events.OfType<RunEnded>().Single();
+        ended.Outcome.ShouldBe(RunOutcome.Unrecorded);
+        ended.JournalError.ShouldBeOfType<IOException>();
+        ended.JournalListsTheRunAsDied.ShouldBeFalse();
+    }
+
     private static RunOptions Options(Journal journal, RecordingReporter reporter, TimeSpan? gracePeriod = null)
         => new()
         {

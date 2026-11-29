@@ -337,4 +337,38 @@ public class StopTests
         second.Outcome.ShouldBe(RunOutcome.Stopped);
         reporter.Lines.ShouldBe(["run started", "load: pending -> ready", "stop requested", "run ended: stopped"]);
     }
+
+    [Test]
+    public void A_stop_the_app_asks_for_has_the_reason_app_asked_from_the_snapshot_handed_with_it_on()
+    {
+        var slow = new StoppedBody();
+        var builder = new GraphBuilder();
+        builder.Task("slow", slow.Body);
+        var reporter = new RecordingReporter();
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        run.Pump();
+        var beforeTheStop = run.Run.Current;
+
+        run.Run.Stop();
+        var result = run.Finish(TimeSpan.Zero);
+
+        beforeTheStop.Stop.ShouldBeNull();
+        var requested = reporter.Events.ToList().FindIndex(runEvent => runEvent is StopRequested);
+        reporter.Snapshots.Take(requested).ShouldAllBe(snapshot => snapshot.Stop == null);
+        reporter.Snapshots.Skip(requested).Select(snapshot => snapshot.Stop!.Reason).Distinct().ShouldBe([StopReason.AppAsked]);
+        result.Snapshot.Stop!.Reason.ShouldBe(StopReason.AppAsked);
+    }
+
+    [Test]
+    public async Task A_token_cancelled_before_the_run_starts_is_a_stop_with_the_reason_app_asked()
+    {
+        var builder = new GraphBuilder();
+        builder.Task("load", _ => Task.CompletedTask);
+        using var stop = new CancellationTokenSource();
+        await stop.CancelAsync();
+
+        var result = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None }, stop.Token).Finish(TimeSpan.Zero);
+
+        result.Snapshot.Stop!.Reason.ShouldBe(StopReason.AppAsked);
+    }
 }
