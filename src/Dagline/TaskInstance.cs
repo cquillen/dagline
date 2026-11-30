@@ -54,7 +54,7 @@ internal sealed class TaskInstance(BuiltTask task)
     public static TaskInstance EarlierSuccess(BuiltTask task, TaskSettledEntry recorded)
     {
         var instance = new TaskInstance(task) { Status = NodeStatus.Succeeded, _isEarlierSuccess = true, _settled = recorded.Time };
-        instance.Take(recorded.ToOutcome());
+        instance.Take(recorded.ToEarlierSuccessOutcome());
 
         return instance;
     }

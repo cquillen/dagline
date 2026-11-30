@@ -110,6 +110,33 @@ public class ContinueTests
     }
 
     [Test]
+    public async Task An_earlier_success_takes_no_failure_or_blocked_by_from_a_hand_edited_settle_line()
+    {
+        using var temporary = new TemporaryDirectory();
+        var builder = new GraphBuilder();
+        var load = builder.Task("load", context =>
+        {
+            context.SetMessage("loaded 3 files");
+            return Task.CompletedTask;
+        });
+        var graph = builder.Build();
+
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
+        var id = first.Snapshot.Journal!.Id;
+        JournalSettle.SetMembers(
+            Path.Combine(temporary.Path, $"{id}.journal"),
+            "load",
+            new Dictionary<string, string> { ["failure"] = "Unexpected", ["blockedBy"] = "not/in/the/graph" });
+        var second = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) });
+
+        var kept = second.Snapshot[load.Path];
+        (kept.Status, kept.IsEarlierSuccess, kept.Message).ShouldBe((NodeStatus.Succeeded, true, "loaded 3 files"));
+        kept.Failure.ShouldBeNull();
+        kept.BlockedBy.ShouldBeNull();
+        second.Snapshot.Blocked.ShouldBeEmpty();
+    }
+
+    [Test]
     public async Task Tasks_that_failed_were_blocked_were_cancelled_or_were_never_reached_start_pending_and_run()
     {
         using var temporary = new TemporaryDirectory();
