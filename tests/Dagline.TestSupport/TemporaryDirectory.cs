@@ -16,6 +16,12 @@ public sealed class TemporaryDirectory : IDisposable
     /// <summary>The full path of the directory.</summary>
     public string Path { get; }
 
+    /// <summary>
+    /// The full path of the one journal file in the directory, for a test whose run wrote a single journal here.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The directory holds no journal file, or more than one.</exception>
+    public string TheJournal => Directory.GetFiles(Path, "*.journal").Single();
+
     /// <summary>A path beneath the directory, which need not exist: <c>temporary.Combine("journals")</c>.</summary>
     /// <param name="relative">The path relative to the directory.</param>
     public string Combine(string relative) => System.IO.Path.Combine(Path, relative);

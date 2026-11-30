@@ -51,7 +51,7 @@ public class FailedJournalWriteTests
         result.Snapshot[failsTask.Path].Status.ShouldBe(NodeStatus.Succeeded);
         result.Snapshot[later.Path].Status.ShouldBe(NodeStatus.Ready);
 
-        JournalEntries.Read(TheJournalIn(temporary)).ShouldBe(["header", "run started", "started fails", "started slow"]);
+        JournalEntries.Read(temporary.TheJournal).ShouldBe(["header", "run started", "started fails", "started slow"]);
         var listed = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
         listed.Ending.ShouldBe(JournalEnding.Died);
         (listed.Runs, listed.LatestRun!.Started, listed.LatestRun.Ended).ShouldBe((1, runStart, null));
@@ -140,7 +140,7 @@ public class FailedJournalWriteTests
         result.Snapshot[slowTask.Path].Status.ShouldBe(NodeStatus.Cancelled);
         result.Snapshot[later.Path].Status.ShouldBe(NodeStatus.Ready);
 
-        JournalEntries.Read(TheJournalIn(temporary)).ShouldBe(["header", "run started", "started saves", "started slow"]);
+        JournalEntries.Read(temporary.TheJournal).ShouldBe(["header", "run started", "started saves", "started slow"]);
         var listed = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
         listed.Ending.ShouldBe(JournalEnding.Died);
         (listed.Runs, listed.LatestRun!.Started, listed.LatestRun.Ended).ShouldBe((1, runStart, null));
@@ -161,8 +161,6 @@ public class FailedJournalWriteTests
         result.JournalError.ShouldBeOfType<IOException>();
         (result.Outcome, result.Snapshot.Outcome).ShouldBe((RunOutcome.Unrecorded, RunOutcome.Unrecorded));
     }
-
-    private static string TheJournalIn(TemporaryDirectory temporary) => Directory.GetFiles(temporary.Path, "*.journal").Single();
 
     [Test]
     public async Task A_settle_whose_write_fails_is_still_published_and_its_dependents_become_ready_but_none_starts()
@@ -189,7 +187,7 @@ public class FailedJournalWriteTests
         reporter.Events.OfType<StopRequested>().Single().By.ShouldBe(StopRequester.Dagline);
         ShouldHaveEndedUnrecorded(result, reporter);
         result.Snapshot[publish.Path].Status.ShouldBe(NodeStatus.Ready);
-        JournalEntries.Read(TheJournalIn(temporary)).ShouldBe(["header", "run started", "started load"]);
+        JournalEntries.Read(temporary.TheJournal).ShouldBe(["header", "run started", "started load"]);
         await ShouldBeListedAsDiedAndFree(temporary);
     }
 
@@ -224,7 +222,7 @@ public class FailedJournalWriteTests
         var group = result.Snapshot[output.Path];
         (group.Status, group.Counts[NodeStatus.Ready], group.Counts[NodeStatus.Running]).ShouldBe((NodeStatus.Ready, 1, 0));
         (result.Snapshot.Counts[NodeStatus.Ready], result.Snapshot.Counts[NodeStatus.Running]).ShouldBe((1, 0));
-        JournalEntries.Read(TheJournalIn(temporary)).ShouldBe(["header", "run started", "started load", "settled load"]);
+        JournalEntries.Read(temporary.TheJournal).ShouldBe(["header", "run started", "started load", "settled load"]);
         await ShouldBeListedAsDiedAndFree(temporary);
     }
 
@@ -252,7 +250,7 @@ public class FailedJournalWriteTests
         reporter.Events.OfType<StopRequested>().Single().By.ShouldBe(StopRequester.Dagline);
         ShouldHaveEndedUnrecorded(result, reporter);
         (result.Snapshot[load.Path].Status, result.Snapshot[store.Path].Status).ShouldBe((NodeStatus.Ready, NodeStatus.Ready));
-        JournalEntries.Read(TheJournalIn(temporary)).ShouldBe(["header"]);
+        JournalEntries.Read(temporary.TheJournal).ShouldBe(["header"]);
     }
 
     [Test]
@@ -306,7 +304,7 @@ public class FailedJournalWriteTests
         ShouldHaveEndedUnrecorded(result, reporter);
         result.JournalError.ShouldBe(thrown.InnerException);
         result.Snapshot[saves.Path].Status.ShouldBe(NodeStatus.Failed);
-        JournalEntries.Read(TheJournalIn(temporary)).ShouldBe(["header", "run started", "started saves"]);
+        JournalEntries.Read(temporary.TheJournal).ShouldBe(["header", "run started", "started saves"]);
         await ShouldBeListedAsDiedAndFree(temporary);
     }
 
@@ -337,7 +335,7 @@ public class FailedJournalWriteTests
         result.JournalError.ShouldBeOfType<IOException>();
         context.Checkpoint.ShouldBe("");
         ShouldHaveEndedUnrecorded(result, reporter);
-        JournalEntries.Read(TheJournalIn(temporary)).ShouldBe(["header", "run started", "started fails", "started saver"]);
+        JournalEntries.Read(temporary.TheJournal).ShouldBe(["header", "run started", "started fails", "started saver"]);
     }
 
     [Test]
@@ -358,7 +356,7 @@ public class FailedJournalWriteTests
         var ended = reporter.Events.OfType<RunEnded>().Single();
         (ended.Outcome, ended.JournalError).ShouldBe((RunOutcome.Complete, result.JournalError));
         reporter.Events.OfType<StopRequested>().ShouldBeEmpty();
-        JournalEntries.Read(TheJournalIn(temporary)).ShouldBe(
+        JournalEntries.Read(temporary.TheJournal).ShouldBe(
             ["header", "run started", "started load", "settled load", "started publish", "settled publish"]);
         await ShouldBeListedAsDiedAndFree(temporary);
         var listed = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
@@ -394,7 +392,7 @@ public class FailedJournalWriteTests
         reporter.Events.OfType<StopRequested>().Single().By.ShouldBe(StopRequester.App);
         result.Snapshot.Stop!.By.ShouldBe(StopRequester.App);
         ShouldHaveEndedUnrecorded(result, reporter);
-        JournalEntries.Read(TheJournalIn(temporary)).ShouldBe(["header", "run started", "started load"]);
+        JournalEntries.Read(temporary.TheJournal).ShouldBe(["header", "run started", "started load"]);
         await ShouldBeListedAsDiedAndFree(temporary);
     }
 

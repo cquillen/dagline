@@ -177,7 +177,6 @@ public class JournalTests
 
         var (endEntry, endFields) = lines[^1];
         endEntry.ShouldBe("runEnded");
-        endFields.ShouldNotContain("isOneARunRecords");
         endFields.ShouldBe(["entry", .. DeclaredFields("runEnded")], ignoreOrder: true);
     }
 

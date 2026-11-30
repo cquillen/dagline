@@ -184,7 +184,7 @@ public class RunLoopTests
         result.Outcome.ShouldBe(RunOutcome.Complete);
         Described(scripted).ShouldBe(Described(onThePool));
         LinesAfterTheHeader(scriptedDirectory).ShouldBe(LinesAfterTheHeader(onThePoolDirectory));
-        JournalEntries.Read(TheJournalIn(scriptedDirectory)).ShouldBe(
+        JournalEntries.Read(scriptedDirectory.TheJournal).ShouldBe(
             ["header", "run started", "started prepare", "settled prepare", "started load", "settled load", "started publish", "settled publish", "run ended"]);
     }
 
@@ -203,8 +203,8 @@ public class RunLoopTests
         before.Task("gone", _ => Task.CompletedTask);
         var id = (await Runner.RunAsync(before.Build(), new RunOptions { Journal = QuickJournal.New(first.Path), TimeProvider = clock }))
             .Snapshot.Journal!.Id;
-        onThePoolDirectory.CopyIn(TheJournalIn(first));
-        scriptedDirectory.CopyIn(TheJournalIn(first));
+        onThePoolDirectory.CopyIn(first.TheJournal);
+        scriptedDirectory.CopyIn(first.TheJournal);
         checkFails = false;
         clock.Advance(Seconds(60));
 
@@ -229,7 +229,7 @@ public class RunLoopTests
         result.Snapshot.JournalPathsNotInGraph.ShouldBe(1);
         Described(scripted).ShouldBe(Described(onThePool));
         LinesAfterTheHeader(scriptedDirectory).ShouldBe(LinesAfterTheHeader(onThePoolDirectory));
-        JournalEntries.Read(TheJournalIn(scriptedDirectory)).Skip(11).ShouldBe(
+        JournalEntries.Read(scriptedDirectory.TheJournal).Skip(11).ShouldBe(
             ["run started", "set aside load", "started check", "settled check", "started load", "settled load", "run ended"]);
     }
 
@@ -393,10 +393,8 @@ public class RunLoopTests
     private static string Described(TaskCounts counts)
         => $"{string.Join(",", counts.ByStatus().Select(count => $"{count.Key}:{count.Value}"))} waiting:{counts.Waiting}";
 
-    private static string TheJournalIn(TemporaryDirectory directory) => Directory.GetFiles(directory.Path, "*.journal").Single();
-
     // The header holds the journal's id, which differs from one journal to the next.
-    private static string[] LinesAfterTheHeader(TemporaryDirectory directory) => [.. File.ReadAllLines(TheJournalIn(directory)).Skip(1)];
+    private static string[] LinesAfterTheHeader(TemporaryDirectory directory) => [.. File.ReadAllLines(directory.TheJournal).Skip(1)];
 
     private static TimeSpan Seconds(int seconds) => TimeSpan.FromSeconds(seconds);
 

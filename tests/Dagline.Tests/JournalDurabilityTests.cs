@@ -39,11 +39,11 @@ public class JournalDurabilityTests
         var export = builder.Task("export", async context =>
         {
             await context.SaveCheckpointAsync("job-17");
-            afterSave = JournalEntries.Read(JournalFileIn(temporary.Path));
+            afterSave = JournalEntries.Read(temporary.TheJournal);
         });
         builder.Task("summary", _ =>
         {
-            whenSummaryStarted = JournalEntries.Read(JournalFileIn(temporary.Path));
+            whenSummaryStarted = JournalEntries.Read(temporary.TheJournal);
             return Task.CompletedTask;
         }).Requires(export);
 
@@ -51,7 +51,7 @@ public class JournalDurabilityTests
 
         afterSave.ShouldBe(["header", "run started", "started export", "checkpoint saved export"]);
         whenSummaryStarted.ShouldBe(["header", "run started", "started export", "checkpoint saved export", "settled export", "started summary"]);
-        JournalEntries.Read(JournalFileIn(temporary.Path)).ShouldBe(
+        JournalEntries.Read(temporary.TheJournal).ShouldBe(
             ["header", "run started", "started export", "checkpoint saved export", "settled export", "started summary", "settled summary", "run ended"]);
     }
 
@@ -108,6 +108,4 @@ public class JournalDurabilityTests
         firstRun = false;
         return await Runner.RunAsync(graph, new RunOptions { Journal = continuing(first.Snapshot.Journal!.Id), MaxRunningTasks = 1 });
     }
-
-    private static string JournalFileIn(string directory) => Directory.GetFiles(directory, "*.journal").Single();
 }
