@@ -30,11 +30,52 @@ internal readonly record struct KeptLines(IReadOnlyList<string> Lines, int Omitt
     /// <param name="lines">Lines already split, each one line.</param>
     public KeptLines With(IReadOnlyList<string> lines)
     {
-        var fit = HowManyFit(Lines.Count, lines.Count);
+        if (lines.Count == 0)
+        {
+            return this;
+        }
 
-        return new([.. Lines, .. lines.Take(fit)], Omitted + lines.Count - fit);
+        var fit = HowManyFit(Lines.Count, lines.Count);
+        if (fit == 0)
+        {
+            return WithMoreOmitted(lines.Count);
+        }
+
+        var kept = KeptWithRoomFor(fit);
+        for (var i = 0; i < fit; i++)
+        {
+            kept[Lines.Count + i] = lines[i];
+        }
+
+        return new(kept, Omitted + lines.Count - fit);
+    }
+
+    /// <summary>These lines with <paramref name="line"/> added after them when it fits, and otherwise counted.</summary>
+    /// <param name="line">A line already made one line.</param>
+    public KeptLines With(string line)
+    {
+        if (IsFull)
+        {
+            return WithMoreOmitted(1);
+        }
+
+        var kept = KeptWithRoomFor(1);
+        kept[^1] = line;
+        return new(kept, Omitted);
     }
 
     /// <summary>These lines with <paramref name="more"/> lines more counted beyond those kept.</summary>
     public KeptLines WithMoreOmitted(int more) => this with { Omitted = Omitted + more };
+
+    // Sized exactly, since a task's kept lines are held for the rest of the run.
+    private string[] KeptWithRoomFor(int adding)
+    {
+        var kept = new string[Lines.Count + adding];
+        for (var i = 0; i < Lines.Count; i++)
+        {
+            kept[i] = Lines[i];
+        }
+
+        return kept;
+    }
 }

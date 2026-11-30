@@ -94,8 +94,11 @@ internal static class Summary
             .. GotTo(task, glyphs),
             .. task.Message is { } message ? [message] : Array.Empty<string>(),
         ];
-        return facts.Length == 0 ? null : string.Join($" {glyphs.Separator} ", facts);
+        return facts.Length == 0 ? null : Joined(facts, glyphs);
     }
+
+    /// <summary>The facts of a note about one task, in order, each set apart from the next by the separator.</summary>
+    private static string Joined(IEnumerable<string> facts, Glyphs glyphs) => string.Join($" {glyphs.Separator} ", facts);
 
     /// <summary>
     /// The total and how many tasks have any, then each task with warnings added in this run, with those it kept beneath it,
@@ -198,7 +201,7 @@ internal static class Summary
         ];
 
         yield return StatusMark.For(NodeStatus.Failed, glyphs).Before(task.Path)
-            .Add(DisplayText.Between + string.Join($" {glyphs.Separator} ", facts), Palette.Dim);
+            .Add(DisplayText.Between + Joined(facts, glyphs), Palette.Dim);
 
         if (task.Message is { } message)
         {

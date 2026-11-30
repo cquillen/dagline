@@ -295,24 +295,19 @@ public class ReporterTests
 
         // Not inlined, so that once it returns no frame of the test holds an event the run handed over.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static (FailingReporter Behind, WeaklyWatchingReporter Watching, RunResult Result) RunWithAReporterDroppedWhileBehind()
+        static (RecordingReporter Behind, WeaklyWatchingReporter Watching, RunResult Result) RunWithAReporterDroppedWhileBehind()
         {
             var builder = new GraphBuilder();
             var prepare = builder.Task("prepare", _ => Task.CompletedTask);
             builder.Task("publish", _ => Task.CompletedTask).Requires(prepare);
-            var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var behind = new FailingReporter("run started", async () =>
-            {
-                await released.Task;
-                throw new InvalidOperationException("the reporter is broken");
-            });
+            var behind = RecordingReporter.HeldAt("run started");
             var watching = new WeaklyWatchingReporter();
 
             var run = ScriptedRun.Start(
                 builder.Build(),
                 new RunOptions { Journal = Journal.None, Reporters = [behind, watching] });
             run.Pump();
-            released.SetResult();
+            behind.Throw(new InvalidOperationException("the reporter is broken"));
             run.Pump();
             return (behind, watching, run.Finish(TimeSpan.Zero));
         }

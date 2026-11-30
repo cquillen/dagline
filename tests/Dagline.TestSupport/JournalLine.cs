@@ -53,15 +53,6 @@ internal readonly record struct JournalLine(string Kind, string? Path)
         return [.. entry.RootElement.EnumerateObject().Select(member => member.Name)];
     }
 
-    /// <summary>The header line <paramref name="headerLine"/> with its description set to <paramref name="description"/>.</summary>
-    /// <exception cref="JsonException">The line is not a JSON object.</exception>
-    public static string WithDescription(string headerLine, string description)
-    {
-        var header = JsonNode.Parse(headerLine)!.AsObject();
-        header["description"] = description;
-        return header.ToJsonString();
-    }
-
     /// <summary>
     /// The line <paramref name="line"/> with each member of <paramref name="members"/> set to its text value, added when the line
     /// does not hold it.
@@ -76,6 +67,23 @@ internal readonly record struct JournalLine(string Kind, string? Path)
         }
 
         return entry.ToJsonString();
+    }
+
+    /// <summary>
+    /// Rewrites every line of the journal at <paramref name="journalFile"/>, the empty one after its last line feed included, as
+    /// <paramref name="rewrite"/> gives it from the line and its index. No run may hold the journal.
+    /// </summary>
+    /// <param name="journalFile">The full path of the journal file.</param>
+    /// <param name="rewrite">The line to write in place of each line, given that line, without its line feed, and its index.</param>
+    public static void RewriteEach(string journalFile, Func<string, int, string> rewrite)
+    {
+        var lines = File.ReadAllText(journalFile).Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            lines[i] = rewrite(lines[i], i);
+        }
+
+        File.WriteAllText(journalFile, string.Join('\n', lines));
     }
 
     /// <summary>

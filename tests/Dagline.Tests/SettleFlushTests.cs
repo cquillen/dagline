@@ -25,7 +25,7 @@ public class SettleFlushTests
         builder.Task("load", _ =>
         {
             flushesWhenLoadStarted = flushes.Count;
-            entriesWhenLoadStarted = JournalEntries.Read(JournalFileIn(temporary));
+            entriesWhenLoadStarted = JournalEntries.Read(temporary.TheJournal);
             return Task.CompletedTask;
         }).Requires(prepareTask);
         var run = ScriptedRun.Start(
@@ -61,7 +61,7 @@ public class SettleFlushTests
         builder.Task("c", _ =>
         {
             flushesWhenCStarted = flushes.Count;
-            entriesWhenCStarted = JournalEntries.Read(JournalFileIn(temporary));
+            entriesWhenCStarted = JournalEntries.Read(temporary.TheJournal);
             return Task.CompletedTask;
         }).After(aTask);
         var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = flushes.In(Journal.New(temporary.Path)) });
@@ -78,9 +78,6 @@ public class SettleFlushTests
         entriesWhenCStarted.ShouldContain("settled a");
         entriesWhenCStarted.ShouldContain("settled b");
     }
-
-    private static string JournalFileIn(TemporaryDirectory temporary)
-        => Directory.GetFiles(temporary.Path, "*.journal").Single();
 
     /// <summary>Records each event it is handed as its line, with the journal's flush count at that moment.</summary>
     private sealed class FlushCountReporter(JournalFlushes flushes) : IReporter

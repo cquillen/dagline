@@ -265,7 +265,7 @@ public class StepCoreEffectTests
         var core = new StepCore(graph, Settings(graph), journal: null, new UnreadSource());
         Described(core, core.Apply(Input.Start, _now));
         var sample = core.Samples[prepare];
-        for (var entity = 1; entity <= TaskSample.Kept; entity++)
+        for (var entity = 1; entity <= KeptLines.Kept; entity++)
         {
             sample.KeepWarning(out _).ShouldBeTrue();
             Described(core, core.Apply(Input.WarningKept(prepare, $"entity {entity} has no region"), _now));
@@ -276,13 +276,13 @@ public class StepCoreEffectTests
         var changed = Input.CountsBeyondKeptChanged(prepare);
         var effects = Described(core, core.Apply(changed, _now));
         var rebuilt = core.TakeSnapshot()[prepare.Path];
-        sample.KeepDetail(TaskSample.Kept + 1, out var afterTheTake).ShouldBe(TaskSample.Kept);
+        sample.KeepDetail(KeptLines.Kept + 1, out var afterTheTake).ShouldBe(KeptLines.Kept);
 
         (first, second, afterTheTake).ShouldBe((true, false, true));
         changed.IsTimed.ShouldBeFalse();
         effects.ShouldBe(["mark the current snapshot out of date"]);
         rebuilt.WarningsOmitted.ShouldBe(2);
-        rebuilt.WarningCount.ShouldBe(TaskSample.Kept + 2);
+        rebuilt.WarningCount.ShouldBe(KeptLines.Kept + 2);
         core.Apply(Input.BodyEnded(prepare, BodyEnding.Succeeded), _now);
         core.Apply(changed, _now).ShouldBeEmpty();
     }

@@ -70,7 +70,8 @@ internal sealed class StepCore
     private readonly int _maxRunningTasks;
     private readonly TimeSpan _gracePeriod;
     private readonly Dictionary<string, int> _limits;
-    private readonly RunSettings _settings;
+    private readonly string _user;
+    private readonly string _machine;
     private readonly Continuation _continuation;
 
     // The tasks running now, whose samples' counts beyond the kept are taken as each change is closed.
@@ -120,12 +121,13 @@ internal sealed class StepCore
     public StepCore(Graph graph, RunSettings settings, JournalFold? journal, ISnapshotSource source, TaskSamples? samples = null)
     {
         _graph = graph;
-        _settings = settings;
         _source = source;
         _onAJournal = journal is not null;
         _continuation = new Continuation(graph, journal);
         _maxRunningTasks = settings.Sizes.MaxRunningTasks;
         _gracePeriod = settings.GracePeriod;
+        _user = settings.User;
+        _machine = settings.Machine;
         _limits = graph.LimitNames
             .Zip(settings.Sizes.Limits)
             .ToDictionary(limit => limit.First.Text, limit => limit.Second, LimitName.TextComparer);
@@ -136,18 +138,26 @@ internal sealed class StepCore
         _instances = new TaskInstance?[graph.Nodes.Length];
         Samples = samples ?? new TaskSamples(graph);
         var atTheStart = new NodeSnapshot?[graph.Nodes.Length];
+        var checkpointsAtTheStart = new string[graph.Nodes.Length];
         foreach (var task in graph.Tasks)
         {
-            var instance = _continuation.EarlierSuccessOf(task) is { } recorded
-                ? TaskInstance.EarlierSuccess(task, recorded)
-                : new TaskInstance(task);
+            TaskInstance instance;
+            if (_continuation.EarlierSuccessOf(task) is { } recorded)
+            {
+                instance = TaskInstance.EarlierSuccess(task, recorded);
+                checkpointsAtTheStart[task.Position] = "";
+            }
+            else
+            {
+                instance = new TaskInstance(task);
+                checkpointsAtTheStart[task.Position] = journal?.CheckpointAt(task.Path) ?? "";
+            }
+
             _instances[task.Position] = instance;
             atTheStart[task.Position] = instance.ToNodeSnapshot();
         }
 
-        Checkpoints = new TaskCheckpoints(
-            graph,
-            task => atTheStart[task.Position]!.IsEarlierSuccess ? "" : journal?.CheckpointAt(task.Path) ?? "");
+        Checkpoints = new TaskCheckpoints(graph, task => checkpointsAtTheStart[task.Position]);
 
         _rollUp = new RollUp(graph, atTheStart);
         _snapshots = new SnapshotTaker(
@@ -324,8 +334,8 @@ internal sealed class StepCore
         [
             new RunStartedEntry(
                 _now,
-                _settings.User,
-                _settings.Machine,
+                _user,
+                _machine,
                 _maxRunningTasks,
                 _limits,
                 _continuation.PathsNotInGraph,
@@ -766,7 +776,7 @@ internal sealed class StepCore
 
         if (_writeFailure is { } failed)
         {
-            _effects.Add(Effect.SaveRefused(save, NotWritten(failed)));
+            _effects.Add(Effect.SaveRefused(save, new JournalWriteException(failed)));
             return;
         }
 
@@ -801,10 +811,8 @@ internal sealed class StepCore
     {
         var save = _saving!.Value.Save;
         _saving = null;
-        _effects.Add(Effect.SaveRefused(save, NotWritten(failure)));
+        _effects.Add(Effect.SaveRefused(save, new JournalWriteException(failure)));
     }
-
-    private static JournalWriteException NotWritten(Exception failure) => new(failure);
 
     /// <summary>
     /// The app asks the run to drain: unless a drain or a stop has been applied, nothing starts from now on, no task is told, and
@@ -980,23 +988,20 @@ internal sealed class StepCore
     /// </summary>
     private void Apply(BuiltTask task, TaskChange change)
     {
-        if (change.Task is { } node)
-        {
-            _snapshots.Record(task.Position, node);
-        }
-        else
-        {
-            _snapshots.Record(task.Position);
-        }
+        _snapshots.Record(task.Position, change.Task);
 
-        if (change.Move is { } move)
+        switch (change.Event)
         {
-            _rollUp.TaskMoved(task, move.From, move.To);
-        }
-
-        if (change.WaitBegan is { } began)
-        {
-            _rollUp.TaskWaitChanged(task, began);
+            case TaskStatusChanged moved:
+                _rollUp.TaskMoved(task, moved.From, moved.To);
+                break;
+            case WaitingChanged waited:
+                _rollUp.TaskWaitChanged(task, waited.Waiting);
+                break;
+            case WarningAdded or null:
+                break;
+            default:
+                throw new UnreachableException($"A change to a task produced an event no task change makes: {change.Event}.");
         }
 
         _rollUp.WarningCountIs(task, InstanceOf(task).WarningCount);

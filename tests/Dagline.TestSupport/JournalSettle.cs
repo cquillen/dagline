@@ -17,15 +17,8 @@ public static class JournalSettle
     public static void SetMembers(string journalFile, string path, IReadOnlyDictionary<string, string> members)
     {
         var settle = JournalLine.SettleOf(path);
-        var lines = File.ReadAllText(journalFile).Split('\n');
-        for (var i = 0; i < lines.Length; i++)
-        {
-            if (lines[i].Length > 0 && JournalLine.Of(lines[i]) == settle)
-            {
-                lines[i] = JournalLine.WithMembers(lines[i], members);
-            }
-        }
-
-        File.WriteAllText(journalFile, string.Join('\n', lines));
+        JournalLine.RewriteEach(
+            journalFile,
+            (line, _) => line.Length > 0 && JournalLine.Of(line) == settle ? JournalLine.WithMembers(line, members) : line);
     }
 }

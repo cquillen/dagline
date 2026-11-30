@@ -40,7 +40,7 @@ internal static class PlainTextLines
         WaitingChanged { Waiting: true } began => [At(runEvent.At, Began(began))],
         WaitingChanged ended => [At(runEvent.At, $"waited {ended.Path} for {DurationText.Of(ended.At - ended.Since)}")],
         DrainRequested => [At(runEvent.At, $"drain requested: letting {CountsText.Tasks(Running(snapshot), "running")} finish")],
-        StopRequested requested => [At(runEvent.At, Requested(requested, snapshot.Stop!, Running(snapshot)))],
+        StopRequested => [At(runEvent.At, Requested(snapshot.Stop!, Running(snapshot)))],
         GraceEnded =>
         [
             At(runEvent.At, $"grace period over: letting go of {CountsText.Tasks(Running(snapshot))} still running"),
@@ -125,7 +125,7 @@ internal static class PlainTextLines
             ? $"waiting {began.Path}: {text}"
             : $"waiting {began.Path}";
 
-    private static string Requested(StopRequested requested, StopState stop, int running)
+    private static string Requested(StopState stop, int running)
     {
         var heading = stop.Reason switch
         {
@@ -134,9 +134,9 @@ internal static class PlainTextLines
             _ => throw new UnreachableException(),
         };
 
-        return GracePeriodRules.IsUnlimited(requested.GracePeriod)
+        return GracePeriodRules.IsUnlimited(stop.GracePeriod)
             ? $"{heading}: waiting for {CountsText.Tasks(running, "running")}"
-            : $"{heading}: waiting up to {DurationText.Of(requested.GracePeriod)} for {CountsText.Tasks(running, "running")}";
+            : $"{heading}: waiting up to {DurationText.Of(stop.GracePeriod)} for {CountsText.Tasks(running, "running")}";
     }
 
     private static string Settled(NodeSnapshot task)
