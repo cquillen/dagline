@@ -23,7 +23,7 @@ public class JournalListingTests
 
         var run = await Runner.RunAsync(
             builder.Build(),
-            new RunOptions { Journal = Journal.New(temporary.Path, "all shards"), TimeProvider = clock });
+            new RunOptions { Journal = QuickJournal.New(temporary.Path, "all shards"), TimeProvider = clock });
         var listed = await Journals.ListAsync(temporary.Path);
 
         listed.Unreadable.ShouldBeEmpty();
@@ -50,7 +50,7 @@ public class JournalListingTests
         builder.Task("publish", _ => Task.CompletedTask).Requires(load);
         builder.Task("report", _ => Task.CompletedTask);
 
-        await Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
+        await Runner.RunAsync(builder.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var summary = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
 
         summary.Ending.ShouldBe(JournalEnding.Incomplete);
@@ -70,7 +70,7 @@ public class JournalListingTests
         var builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
 
-        await Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.New(temporary.Path) }, cancellationToken: stop.Token);
+        await Runner.RunAsync(builder.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) }, cancellationToken: stop.Token);
         var summary = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
 
         summary.Ending.ShouldBe(JournalEnding.Stopped);
@@ -115,8 +115,8 @@ public class JournalListingTests
         var load = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
-        var holding = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
-        await load.Started;
+        var holding = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
+        holding.Pump();
 
         var summary = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
 
@@ -125,7 +125,8 @@ public class JournalListingTests
         summary.LatestRun.ShouldNotBeNull().Ended.ShouldBeNull();
         summary.Counts[NodeStatus.Running].ShouldBe(1);
         load.Release();
-        await holding;
+        holding.Pump();
+        holding.Finish(TimeSpan.Zero);
     }
 
     [Test]
@@ -137,11 +138,12 @@ public class JournalListingTests
         var builder = new GraphBuilder();
         var report = builder.Task("report", _ => Task.CompletedTask);
         builder.Task("load", load.Body).After(report);
-        var holding = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
-        await load.Started;
+        var holding = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
+        holding.Pump();
         copies.CopyIn(Directory.GetFiles(temporary.Path, "*.journal").Single());
         load.Release();
-        await holding;
+        holding.Pump();
+        holding.Finish(TimeSpan.Zero);
 
         var summary = (await Journals.ListAsync(copies.Path)).Journals.ShouldHaveSingleItem();
 
@@ -161,7 +163,7 @@ public class JournalListingTests
         builder.Task("load", _ => Task.CompletedTask);
         var run = await Runner.RunAsync(
             builder.Build(),
-            new RunOptions { Journal = Journal.New(temporary.Path, "all shards"), TimeProvider = new FakeTimeProvider(_created) });
+            new RunOptions { Journal = QuickJournal.New(temporary.Path, "all shards"), TimeProvider = new FakeTimeProvider(_created) });
         var file = temporary.Combine($"{run.Snapshot.Journal!.Id}.journal");
         await File.WriteAllTextAsync(file, (await File.ReadAllTextAsync(file)).Split('\n')[0] + "\n");
 
@@ -187,12 +189,12 @@ public class JournalListingTests
         builder.Task("report", _ => Task.CompletedTask);
         var graph = builder.Build();
 
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path), TimeProvider = clock });
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path), TimeProvider = clock });
         var afterFirst = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
         clock.Advance(TimeSpan.FromHours(1));
         await Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id), TimeProvider = clock });
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id), TimeProvider = clock });
         var afterSecond = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
 
         afterFirst.IsFinished.ShouldBeFalse();
@@ -225,15 +227,16 @@ public class JournalListingTests
             await load.Body(context);
         });
         var graph = builder.Build();
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
-        var continuing = Runner.RunAsync(
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
+        var continuing = ScriptedRun.Start(
             graph,
-            new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
-        await load.Started;
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
+        continuing.Pump();
 
         var summary = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
         load.Release();
-        var second = await continuing;
+        continuing.Pump();
+        var second = continuing.Finish(TimeSpan.Zero);
 
         second.Snapshot.Counts.EarlierSuccesses.ShouldBe(1);
         summary.Counts[NodeStatus.Running].ShouldBe(1);
@@ -251,11 +254,11 @@ public class JournalListingTests
         var check = builder.Task("check", context => throw context.Fail("bad data"));
         builder.Task("summary", _ => Task.CompletedTask).After(check);
         var graph = builder.Build();
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         using var stop = new CancellationTokenSource();
         await stop.CancelAsync();
 
-        await Runner.RunAsync(graph, new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id) }, cancellationToken: stop.Token);
+        await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) }, cancellationToken: stop.Token);
         var summary = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
 
         summary.Ending.ShouldBe(JournalEnding.Stopped);
@@ -270,14 +273,14 @@ public class JournalListingTests
         using var temporary = new TemporaryDirectory();
         var builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
-        var first = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
         builder.Task("added", _ => throw new InvalidOperationException("added failed"));
 
         await Runner.RunAsync(
             builder.Build(),
-            new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
         var summary = (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem();
 
         summary.Ending.ShouldBe(JournalEnding.Incomplete);
@@ -293,10 +296,10 @@ public class JournalListingTests
         var graph = builder.Build();
         var later = await Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.New(temporary.Path), TimeProvider = new FakeTimeProvider(_created.AddDays(1)) });
+            new RunOptions { Journal = QuickJournal.New(temporary.Path), TimeProvider = new FakeTimeProvider(_created.AddDays(1)) });
         var earlier = await Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.New(temporary.Path), TimeProvider = new FakeTimeProvider(_created) });
+            new RunOptions { Journal = QuickJournal.New(temporary.Path), TimeProvider = new FakeTimeProvider(_created) });
         await File.WriteAllTextAsync(temporary.Combine("notes.txt"), "not a journal");
         await File.WriteAllTextAsync(temporary.Combine("notes.journal"), "not a journal either");
 
@@ -336,8 +339,8 @@ public class JournalListingTests
         var builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
         var graph = builder.Build();
-        var healthy = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
-        var later = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var healthy = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
+        var later = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var file = temporary.Combine($"{later.Snapshot.Journal!.Id}.journal");
         await File.WriteAllTextAsync(file, (await File.ReadAllTextAsync(file)).Replace("\"version\":1", "\"version\":2", StringComparison.Ordinal));
 
@@ -360,8 +363,8 @@ public class JournalListingTests
         var builder = new GraphBuilder();
         builder.Task("load", _ => throw new InvalidOperationException("load failed"));
         var graph = builder.Build();
-        var healthy = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
-        var edited = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var healthy = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
+        var edited = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var id = edited.Snapshot.Journal!.Id;
         var file = temporary.Combine($"{id}.journal");
         await File.WriteAllTextAsync(
@@ -375,7 +378,7 @@ public class JournalListingTests
         unreadable.FilePath.ShouldBe(file);
         unreadable.Exception.ShouldBeOfType<JournalFormatException>();
         Should.Throw<JournalFormatException>(
-            () => Runner.Start(graph, new RunOptions { Journal = Journal.Continue(temporary.Path, id) }));
+            () => Runner.Start(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) }));
     }
 
     [Test]
@@ -384,7 +387,7 @@ public class JournalListingTests
         using var temporary = new TemporaryDirectory();
         var builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
-        var healthy = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
+        var healthy = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var healthyFile = temporary.Combine($"{healthy.Snapshot.Journal!.Id}.journal");
         var cutShort = temporary.Combine("20261111T041200Z-000001.journal");
         var overwritten = temporary.Combine("20261111T041200Z-000002.journal");
@@ -406,7 +409,7 @@ public class JournalListingTests
         using var temporary = new TemporaryDirectory();
         var builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
-        var run = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
+        var run = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var id = run.Snapshot.Journal!.Id;
         File.Delete(temporary.Combine($"{id}.lock"));
         Directory.CreateDirectory(temporary.Combine($"{id}.lock"));

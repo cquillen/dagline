@@ -7,7 +7,7 @@ namespace Dagline;
 /// </summary>
 /// <remarks>
 /// <para>
-/// It also decides, on the task's side, which warnings and detail lines are kept: the first <see cref="Kept"/> of each are posted
+/// It also decides, on the task's side, which warnings and detail lines are kept: the first <see cref="KeptLines.Kept"/> of each are posted
 /// to the run as inputs, and the rest are only counted here, so a task that finds three thousand problems never floods the inbox.
 /// The first count beyond the kept since the loop last took the counts asks for one input more, which tells the run only that the
 /// counts changed, so that the current snapshot shows them without waiting for another report: one for each take, however many
@@ -21,9 +21,6 @@ namespace Dagline;
 /// </remarks>
 internal sealed class TaskSample
 {
-    /// <summary>How many warnings, and separately how many detail lines, are kept for one task. The rest are counted.</summary>
-    public const int Kept = 100;
-
     private readonly Lock _gate = new();
     private string? _statusText;
     private long? _count;
@@ -85,7 +82,7 @@ internal sealed class TaskSample
                 return false;
             }
 
-            if (_warningsKept < Kept)
+            if (KeptLines.HasRoom(_warningsKept))
             {
                 _warningsKept++;
                 return true;
@@ -113,7 +110,7 @@ internal sealed class TaskSample
                 return 0;
             }
 
-            var kept = Math.Min(lines, Kept - _detailKept);
+            var kept = KeptLines.HowManyFit(_detailKept, lines);
             _detailKept += kept;
             if (lines > kept)
             {
@@ -178,9 +175,6 @@ internal sealed class TaskSample
         return true;
     }
 }
-
-/// <summary>A task's progress as read at one instant, with the version of its sample it was read at.</summary>
-internal readonly record struct ProgressSample(int Version, string? StatusText, long? Count, long? Total);
 
 /// <summary>How many warnings, and how many detail lines, a task has added beyond those kept, in all.</summary>
 internal readonly record struct CountsBeyondKept(int Warnings, int Detail);

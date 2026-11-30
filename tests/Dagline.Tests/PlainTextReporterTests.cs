@@ -134,13 +134,16 @@ public class PlainTextReporterTests
             "2026-11-11T04:13:40Z waited job for 1m38s",
             "2026-11-11T04:13:40Z cancelled job in 1m39s",
             "2026-11-11T04:14:10Z grace period over: letting go of 1 task still running",
-            "2026-11-11T04:14:10Z cancelled slow in 2m10s: still running when the run stopped waiting",
+            "2026-11-11T04:14:10Z cancelled slow in 2m10s: still running when the grace period ended",
             "2026-11-11T04:14:10Z run ended: stopped in 2m10s",
             "tasks: 1 pending, 1 ready, 1 succeeded, 2 cancelled",
             "cancelled: 2",
             "  job at 2026-11-11T04:13:40Z after 1m39s",
             "  slow at 2026-11-11T04:14:10Z after 2m10s",
-            "    message: still running when the run stopped waiting",
+            "    message: still running when the grace period ended",
+            "not reached: 2",
+            "  tidy",
+            "  report",
         ]);
     }
 
@@ -182,6 +185,46 @@ public class PlainTextReporterTests
             "2026-11-11T04:12:07Z succeeded store in 7.0s",
             "2026-11-11T04:12:07Z run ended: stopped in 7.0s",
             "tasks: 1 ready, 2 succeeded",
+            "not reached: 1",
+            "  queued",
+        ]);
+    }
+
+    [Test]
+    public void A_run_that_ends_early_lists_the_tasks_it_never_reached_in_declaration_order_after_the_cancelled_tasks()
+    {
+        var clock = new FakeTimeProvider(_runStart);
+        var writer = new StringWriter();
+        var load = new PausedBody();
+        var builder = new GraphBuilder();
+        var loadTask = builder.Task("load", load.Body);
+        builder.Task("queued", _ => Task.CompletedTask);
+        builder.Task("store", _ => Task.CompletedTask).Requires(loadTask);
+        using var stop = new CancellationTokenSource();
+        var options = Options(clock, new PlainTextReporter(writer, clock)) with { MaxRunningTasks = 1, GracePeriod = TimeSpan.Zero };
+        var run = ScriptedRun.Start(builder.Build(), options, stop.Token);
+        run.Pump();
+
+        clock.Advance(TimeSpan.FromSeconds(2));
+        stop.Cancel();
+        var result = run.Finish(TimeSpan.Zero);
+
+        result.Outcome.ShouldBe(RunOutcome.Stopped);
+        Lines(writer).ShouldBe(
+        [
+            "2026-11-11T04:12:00Z run started: 3 tasks",
+            "2026-11-11T04:12:00Z started load",
+            "2026-11-11T04:12:02Z stop requested: waiting up to 0.0s for 1 running task",
+            "2026-11-11T04:12:02Z grace period over: letting go of 1 task still running",
+            "2026-11-11T04:12:02Z cancelled load in 2.0s: still running when the grace period ended",
+            "2026-11-11T04:12:02Z run ended: stopped in 2.0s",
+            "tasks: 1 pending, 1 ready, 1 cancelled",
+            "cancelled: 1",
+            "  load at 2026-11-11T04:12:02Z after 2.0s",
+            "    message: still running when the grace period ended",
+            "not reached: 2",
+            "  queued",
+            "  store",
         ]);
     }
 
@@ -207,7 +250,7 @@ public class PlainTextReporterTests
             "2026-11-11T04:12:00Z started load",
             "2026-11-11T04:12:00Z stop requested: waiting up to 0.0s for 1 running task",
             "2026-11-11T04:12:00Z grace period over: letting go of 1 task still running",
-            "2026-11-11T04:12:00Z cancelled load in 0.0s: still running when the run stopped waiting",
+            "2026-11-11T04:12:00Z cancelled load in 0.0s: still running when the grace period ended",
         ]);
     }
 
@@ -300,7 +343,7 @@ public class PlainTextReporterTests
     [Arguments("01:00:00", "1h0m")]
     [Arguments("02:14:59", "2h14m")]
     [Arguments("1.02:03:00", "26h3m")]
-    public async Task A_duration_is_seconds_under_a_minute_minutes_under_an_hour_and_hours_from_there_rounded_down(
+    public void A_duration_is_seconds_under_a_minute_minutes_under_an_hour_and_hours_from_there_rounded_down(
         string ran,
         string printed)
     {
@@ -310,12 +353,15 @@ public class PlainTextReporterTests
         var builder = new GraphBuilder();
         builder.Task("prepare", prepare.Body);
 
-        var run = Runner.RunAsync(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)));
-        await prepare.Started;
+        var run = ScriptedRun.Start(builder.Build(), Options(clock, new PlainTextReporter(writer, clock)));
+        run.Pump();
         clock.Advance(TimeSpan.Parse(ran, CultureInfo.InvariantCulture));
         prepare.Release();
-        await run;
+        run.Pump();
+        run.Finish(TimeSpan.Zero);
 
+        // The run is scripted, so the progress line of task counts is the same every time: there is one once a minute has passed.
+        // It is left out only to keep this test on the wording of a duration, and hides no race.
         var lines = Lines(writer).Where(line => !line.Contains(" tasks: ", StringComparison.Ordinal)).ToArray();
         lines[2].ShouldEndWith($" succeeded prepare in {printed}");
         lines[3].ShouldEndWith($" run ended: complete in {printed}");

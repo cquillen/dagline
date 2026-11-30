@@ -34,10 +34,10 @@ internal sealed class StatusCounts
         _shown = null;
     }
 
-    /// <summary>Counts a task's wait as it begins or ends: one more waiting task, or one fewer.</summary>
-    public void Count(WaitingChanged waited)
+    /// <summary>Counts a task's wait as it begins, when <paramref name="began"/>, or ends: one more waiting task, or one fewer.</summary>
+    public void Count(bool began)
     {
-        _tally[TaskCounts.WaitingAt] += waited.Waiting ? 1 : -1;
+        _tally[TaskCounts.WaitingAt] += began ? 1 : -1;
         _shown = null;
     }
 

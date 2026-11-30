@@ -119,7 +119,11 @@ public sealed class Run : ISnapshotSource
         IReporter[] reporters = [.. options.Reporters];
         Arguments.ThrowIfAnyNull(reporters, "A reporter in the options is null.", nameof(options));
 
-        var settings = RunSettings.From(graph, options);
+        var settings = RunSettings.From(graph, options) with
+        {
+            User = Environment.UserName,
+            Machine = Environment.MachineName,
+        };
         var journal = options.Journal.Open(settings.TimeProvider);
 
         var run = new Run(new RunLoop(graph, settings, reporters, journal, host));

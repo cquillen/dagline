@@ -1,6 +1,7 @@
 using Dagline.Testing;
 using Dagline.TestSupport;
 using Microsoft.Extensions.Time.Testing;
+using static Dagline.Tests.TestGraphs;
 
 namespace Dagline.Tests;
 
@@ -18,9 +19,9 @@ public class ReporterWaitTests
     public void A_reporter_still_busy_when_the_reporter_wait_runs_out_is_dropped_with_its_token_cancelled_and_its_queued_events_let_go()
     {
         var clock = new FakeTimeProvider(_runStart);
-        var busy = new HeldReporter("prepare: ready -> running");
+        var busy = RecordingReporter.HeldAt("prepare: ready -> running");
         var watching = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(), Options(clock, busy, watching));
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, busy, watching));
 
         run.Pump();
         clock.Advance(_reporterWait - TimeSpan.FromTicks(1));
@@ -44,8 +45,8 @@ public class ReporterWaitTests
     public void A_dropped_reporter_whose_call_comes_back_later_throwing_is_handed_nothing_more_and_changes_nothing()
     {
         var clock = new FakeTimeProvider(_runStart);
-        var busy = new HeldReporter("prepare: ready -> running");
-        var run = ScriptedRun.Start(Chain(), Options(clock, busy));
+        var busy = RecordingReporter.HeldAt("prepare: ready -> running");
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, busy));
         run.Pump();
         clock.Advance(_reporterWait);
         var result = run.Finish(TimeSpan.Zero);
@@ -62,8 +63,8 @@ public class ReporterWaitTests
     {
         var clock = new FakeTimeProvider(_runStart);
         var prepare = new PausedBody();
-        var busy = new HeldReporter("run ended: complete");
-        var run = ScriptedRun.Start(Chain(prepare), Options(clock, busy));
+        var busy = RecordingReporter.HeldAt("run ended: complete");
+        var run = ScriptedRun.Start(Chain(prepare.Body, Succeeds), Options(clock, busy));
         run.Pump();
 
         clock.Advance(_reporterWait);
@@ -83,9 +84,9 @@ public class ReporterWaitTests
     public void A_reporter_whose_call_never_returns_holds_the_result_no_longer_than_the_reporter_wait()
     {
         var clock = new FakeTimeProvider(_runStart);
-        var stuck = new HeldReporter("run ended: complete");
+        var stuck = RecordingReporter.HeldAt("run ended: complete");
         var watching = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(), Options(clock, stuck, watching));
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, stuck, watching));
         run.Pump();
 
         clock.Advance(_reporterWait);
@@ -103,7 +104,7 @@ public class ReporterWaitTests
     {
         var clock = new FakeTimeProvider(_runStart);
         var unpumped = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(), Options(clock, unpumped));
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, unpumped));
         while (run.PumpLoop() + run.PumpBodies() > 0)
         {
         }
@@ -123,8 +124,8 @@ public class ReporterWaitTests
     public void A_reporter_that_finishes_after_the_wait_ran_out_but_before_the_loop_read_it_is_not_dropped()
     {
         var clock = new FakeTimeProvider(_runStart);
-        var slow = new HeldReporter("run ended: complete");
-        var run = ScriptedRun.Start(Chain(), Options(clock, slow));
+        var slow = RecordingReporter.HeldAt("run ended: complete");
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, slow));
         run.Pump();
 
         clock.Advance(_reporterWait);
@@ -141,9 +142,9 @@ public class ReporterWaitTests
     {
         var clock = new FakeTimeProvider(_runStart);
         var failure = new InvalidOperationException("the reporter cannot write");
-        var throwing = new HeldReporter("prepare: ready -> running");
+        var throwing = RecordingReporter.HeldAt("prepare: ready -> running");
         var watching = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(), Options(clock, throwing, watching));
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, throwing, watching));
         run.Pump();
 
         throwing.Throw(failure);
@@ -163,9 +164,9 @@ public class ReporterWaitTests
     public void A_busy_reporter_that_returns_within_the_reporter_wait_is_handed_every_event_and_never_has_its_token_cancelled()
     {
         var clock = new FakeTimeProvider(_runStart);
-        var busy = new HeldReporter("prepare: ready -> running");
+        var busy = RecordingReporter.HeldAt("prepare: ready -> running");
         var watching = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(), Options(clock, busy, watching));
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, busy, watching));
         run.Pump();
 
         clock.Advance(_reporterWait - TimeSpan.FromTicks(1));
@@ -181,9 +182,9 @@ public class ReporterWaitTests
     public void A_reporter_that_had_handled_every_event_never_has_its_token_cancelled_when_another_is_dropped()
     {
         var clock = new FakeTimeProvider(_runStart);
-        var stuck = new HeldReporter("run ended: complete");
-        var finished = new HeldReporter("no event has this line");
-        var run = ScriptedRun.Start(Chain(), Options(clock, finished, stuck));
+        var stuck = RecordingReporter.HeldAt("run ended: complete");
+        var finished = new RecordingReporter();
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, finished, stuck));
         run.Pump();
 
         clock.Advance(_reporterWait);
@@ -198,9 +199,9 @@ public class ReporterWaitTests
     public async Task Cancelling_the_run_s_token_after_the_run_has_ended_changes_nothing()
     {
         var clock = new FakeTimeProvider(_runStart);
-        var busy = new HeldReporter("run ended: complete");
+        var busy = RecordingReporter.HeldAt("run ended: complete");
         using var stop = new CancellationTokenSource();
-        var run = ScriptedRun.Start(Chain(), Options(clock, busy), stop.Token);
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, busy), stop.Token);
         run.Pump();
 
         await stop.CancelAsync();
@@ -221,8 +222,8 @@ public class ReporterWaitTests
     public void An_unlimited_reporter_wait_waits_for_as_long_as_the_reporters_take()
     {
         var clock = new FakeTimeProvider(_runStart);
-        var slow = new HeldReporter("run ended: complete");
-        var run = ScriptedRun.Start(Chain(), Options(clock, slow) with { ReporterWait = Timeout.InfiniteTimeSpan });
+        var slow = RecordingReporter.HeldAt("run ended: complete");
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, slow) with { ReporterWait = Timeout.InfiniteTimeSpan });
         run.Pump();
 
         clock.Advance(TimeSpan.FromDays(400));
@@ -350,7 +351,7 @@ public class ReporterWaitTests
     {
         var clock = new FakeTimeProvider(_runStart);
         var unpumped = new RecordingReporter();
-        var run = ScriptedRun.Start(Chain(), Options(clock, unpumped) with { ReporterWait = TimeSpan.Zero });
+        var run = ScriptedRun.Start(Chain(Succeeds, Succeeds), Options(clock, unpumped) with { ReporterWait = TimeSpan.Zero });
 
         while (run.PumpLoop() + run.PumpBodies() > 0)
         {
@@ -366,46 +367,8 @@ public class ReporterWaitTests
     public void The_reporter_wait_is_30_seconds_by_default()
         => new RunOptions { Journal = Journal.None }.ReporterWait.ShouldBe(TimeSpan.FromSeconds(30));
 
-    private static Graph Chain(PausedBody? prepare = null)
-    {
-        var builder = new GraphBuilder();
-        var prepareTask = builder.Task("prepare", prepare is null ? _ => Task.CompletedTask : prepare.Body);
-        builder.Task("load", _ => Task.CompletedTask).Requires(prepareTask);
-        return builder.Build();
-    }
-
     private static RunOptions Options(FakeTimeProvider clock, params IReporter[] reporters)
         => new RunOptions { Journal = Journal.None, Reporters = reporters, TimeProvider = clock, ReporterWait = _reporterWait };
-
-    /// <summary>
-    /// Keeps a line and the token for every event it is handed, and holds the call for the event whose line is
-    /// <paramref name="holdsOn"/> open, ignoring its token as a stuck reporter would, until the test releases it or makes it throw.
-    /// </summary>
-    private sealed class HeldReporter(string holdsOn) : IReporter
-    {
-        private readonly List<string> _lines = [];
-        private readonly List<CancellationToken> _tokens = [];
-        private readonly TaskCompletionSource _released = new();
-
-        public IReadOnlyList<string> Lines => _lines;
-
-        public IReadOnlyList<CancellationToken> Tokens => _tokens;
-
-        public void Release() => _released.TrySetResult();
-
-        public void Throw(Exception exception) => _released.TrySetException(exception);
-
-        public async ValueTask OnEventAsync(RunEvent runEvent, Snapshot snapshot, CancellationToken cancellationToken)
-        {
-            var line = EventLine.Describe(runEvent);
-            _lines.Add(line);
-            _tokens.Add(cancellationToken);
-            if (line == holdsOn)
-            {
-                await _released.Task;
-            }
-        }
-    }
 
     /// <summary>
     /// Reads the current snapshot from the run's source in every call, and keeps each event whose current snapshot was further

@@ -9,7 +9,8 @@ namespace Dagline;
 /// <remarks>
 /// <para>
 /// When a write fails, Dagline stops the run itself: it publishes <see cref="StopRequested"/> with <see cref="StopRequester.Dagline"/>,
-/// unless a stop was already in progress, starts nothing new, signals the running tasks and waits the grace period. Neither a drain nor
+/// and the snapshot's <see cref="StopState.Reason"/> is <see cref="StopReason.JournalWriteFailed"/>, unless a stop was already in
+/// progress, whose reason stays as it was. It starts nothing new, signals the running tasks and waits the grace period. Neither a drain nor
 /// the app's token cancelled shortens that wait. A save whose own write failed is answered with this exception before that stop is
 /// applied. No further write to the journal is attempted, though events still describe what happens. The run then ends with the
 /// run outcome <see cref="RunOutcome.Unrecorded"/>, and <see cref="RunEnded.JournalError"/> and <see cref="RunResult.JournalError"/>
@@ -20,19 +21,15 @@ namespace Dagline;
 /// <see cref="Exception.InnerException"/> is the file system's own exception: an <see cref="IOException"/>, or an
 /// <see cref="UnauthorizedAccessException"/> when the process may no longer write the file.
 /// </para>
+/// <para>
+/// The exception carries no snapshot. To learn the run's state at the failure, a task reads its <see cref="TaskContext"/>, and
+/// the app reads <see cref="Run.Current"/> or the snapshot handed to its reporters.
+/// </para>
 /// </remarks>
 public sealed class JournalWriteException : DaglineException
 {
-    internal JournalWriteException(Exception innerException, Snapshot snapshot)
+    internal JournalWriteException(Exception innerException)
         : base($"The run's journal can no longer be written: {innerException.Message}", innerException)
     {
-        Snapshot = snapshot;
     }
-
-    /// <summary>
-    /// The run as it was when the save was refused: the run's current snapshot as of the events published before the refusal. For
-    /// a save whose own write failed, that is before the stop the failure leads to, so the snapshot has no stop from it; a save
-    /// refused after an earlier write failed comes after that stop, and its snapshot has it.
-    /// </summary>
-    public Snapshot Snapshot { get; }
 }

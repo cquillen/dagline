@@ -55,9 +55,9 @@ internal static class Summary
             return [];
         }
 
-        var text = ended.Outcome is RunOutcome.Unrecorded
-            ? $"The journal could no longer be written, so it is missing some of this run: {error.Message}"
-            : $"The run's end could not be written, so the journal lists this run as died: {error.Message}";
+        var text = ended.JournalListsTheRunAsDied
+            ? $"The run's end could not be written, so the journal lists this run as died: {error.Message}"
+            : $"The journal could no longer be written, so it is missing some of this run: {error.Message}";
         return [StyledLine.Of(DisplayText.Indent + glyphs.Text(text), Palette.Failed)];
     }
 
@@ -81,8 +81,24 @@ internal static class Summary
             :
             [
                 Heading("Cancelled", snapshot.Cancelled.Count),
-                .. snapshot.Cancelled.Select(task => StatusMark.For(NodeStatus.Cancelled, glyphs).Before(task.Path, task.Message, glyphs)),
+                .. snapshot.Cancelled.Select(task => StatusMark.For(NodeStatus.Cancelled, glyphs).Before(task.Path, CancelledNote(task, glyphs), glyphs)),
             ];
+
+    /// <summary>
+    /// How far a cancelled task got, then its message, as many of the two as it has. <see langword="null"/> when it has neither.
+    /// </summary>
+    private static string? CancelledNote(NodeSnapshot task, Glyphs glyphs)
+    {
+        string[] facts =
+        [
+            .. GotTo(task, glyphs),
+            .. task.Message is { } message ? [message] : Array.Empty<string>(),
+        ];
+        return facts.Length == 0 ? null : Joined(facts, glyphs);
+    }
+
+    /// <summary>The facts of a note about one task, in order, each set apart from the next by the separator.</summary>
+    private static string Joined(IEnumerable<string> facts, Glyphs glyphs) => string.Join($" {glyphs.Separator} ", facts);
 
     /// <summary>
     /// The total and how many tasks have any, then each task with warnings added in this run, with those it kept beneath it,
@@ -112,7 +128,7 @@ internal static class Summary
                 :
                 [
                     StatusMark.Warning(glyphs).Line(" ").Add(
-                        $"{DisplayText.Count(earlier.Sum(task => task.WarningCount), "warning", "warnings")} on "
+                        $"{DisplayText.Count(snapshot.EarlierSuccessesWarningCount, "warning", "warnings")} on "
                         + $"{DisplayText.Count(earlier.Count, "task", "tasks")} from earlier runs, not listed again",
                         Palette.Dim),
                 ],
@@ -130,7 +146,7 @@ internal static class Summary
             return [];
         }
 
-        var left = snapshot.Counts.Unsucceeded;
+        var left = snapshot.LeftForALaterRun;
         var setAside = DisplayText.Count(snapshot.SetAside.Count, "earlier success", "earlier successes");
         var notInGraph = DisplayText.Count(snapshot.JournalPathsNotInGraph, "journal path", "journal paths");
         return
@@ -181,11 +197,11 @@ internal static class Summary
             task.Failure is FailureKind.Unexpected ? "unexpected failure" : "reported failure",
             .. task.Settled is { } at ? [DisplayText.Time(at)] : Array.Empty<string>(),
             $"ran {DisplayText.Duration(task.Ran ?? TimeSpan.Zero)}",
-            .. Progress(task, glyphs) is { } progress ? [$"got to {progress}"] : Array.Empty<string>(),
+            .. GotTo(task, glyphs),
         ];
 
         yield return StatusMark.For(NodeStatus.Failed, glyphs).Before(task.Path)
-            .Add(DisplayText.Between + string.Join($" {glyphs.Separator} ", facts), Palette.Dim);
+            .Add(DisplayText.Between + Joined(facts, glyphs), Palette.Dim);
 
         if (task.Message is { } message)
         {
@@ -209,6 +225,10 @@ internal static class Summary
     /// <summary>A root of what a failure blocked: its path, and for a group the number of tasks beneath it.</summary>
     private static string Root(NodeSnapshot root)
         => root.IsGroup ? $"{root.Path} ({DisplayText.Number(root.Counts.Total)})" : root.Path.ToString();
+
+    /// <summary>How far a task got, as one fact for its line, or no fact when it reported neither status text nor a count.</summary>
+    private static string[] GotTo(NodeSnapshot task, Glyphs glyphs)
+        => Progress(task, glyphs) is { } progress ? [$"got to {progress}"] : [];
 
     /// <summary>How far a task got: its status text, its count, or both. <see langword="null"/> when it reported neither.</summary>
     private static string? Progress(NodeSnapshot task, Glyphs glyphs)

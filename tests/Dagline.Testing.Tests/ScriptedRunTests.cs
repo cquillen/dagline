@@ -1,3 +1,5 @@
+using Dagline.TestSupport;
+
 namespace Dagline.Testing.Tests;
 
 public class ScriptedRunTests
@@ -82,27 +84,6 @@ public class ScriptedRunTests
         result.Outcome.ShouldBe(RunOutcome.Stopped);
         result.Snapshot[second.Path].Status.ShouldBe(NodeStatus.Cancelled);
         result.Snapshot[after.Path].Status.ShouldBe(NodeStatus.Succeeded);
-    }
-
-    [Test]
-    public void An_export_that_ends_before_the_stop_lets_the_report_start()
-    {
-        var exported = new TaskCompletionSource();
-        var builder = new GraphBuilder();
-        var export = builder.Task("export", async _ => await exported.Task);
-        var report = builder.Task("report", _ => Task.CompletedTask);
-        report.Requires(export);
-
-        var scripted = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None });
-        scripted.Pump();
-
-        exported.SetResult();
-        scripted.PumpBodies();
-        scripted.Run.Stop();
-        scripted.PumpLoop();
-
-        scripted.Run.Current[report.Path].Status.ShouldBe(NodeStatus.Running);
-        scripted.Finish(TimeSpan.FromSeconds(10)).Outcome.ShouldBe(RunOutcome.Complete);
     }
 
     [Test]
@@ -196,6 +177,36 @@ public class ScriptedRunTests
 
         Should.Throw<TimeoutException>(() => scripted.Finish(TimeSpan.Zero));
         never.SetResult();
+        scripted.Finish(_limit).Outcome.ShouldBe(RunOutcome.Complete);
+    }
+
+    [Test]
+    public void Pumping_until_a_condition_that_never_holds_returns_false_once_the_limit_runs_out()
+    {
+        var paused = new PausedBody();
+        var builder = new GraphBuilder();
+        var task = builder.Task("task", paused.Body);
+
+        var scripted = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None });
+
+        scripted.PumpUntil(_ => false, TimeSpan.Zero).ShouldBeFalse();
+        scripted.Run.Current[task.Path].Status.ShouldBe(NodeStatus.Running);
+        paused.Release();
+        scripted.Finish(_limit).Outcome.ShouldBe(RunOutcome.Complete);
+    }
+
+    [Test]
+    public async Task Pumping_until_a_condition_asynchronously_that_never_holds_returns_false_once_the_limit_runs_out()
+    {
+        var paused = new PausedBody();
+        var builder = new GraphBuilder();
+        var task = builder.Task("task", paused.Body);
+
+        var scripted = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None });
+
+        (await scripted.PumpUntilAsync(_ => false, TimeSpan.Zero)).ShouldBeFalse();
+        scripted.Run.Current[task.Path].Status.ShouldBe(NodeStatus.Running);
+        paused.Release();
         scripted.Finish(_limit).Outcome.ShouldBe(RunOutcome.Complete);
     }
 

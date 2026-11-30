@@ -217,11 +217,15 @@ return result.Outcome.ToExitCode();
 
 <xref:Dagline.ConsoleStop.Hook*> hooks the console's cancel key and SIGTERM, which a service manager or a container runtime sends to ask a process to end, to the run you give it:
 
-- **The first Ctrl+C** drains the run.
-- **The second Ctrl+C**, or **a SIGTERM** at any time, stops it. SIGTERM skips the drain because a process manager kills the process soon after sending it.
-- **After that** nothing more is asked and nothing is swallowed, so the operating system ends the process. That is the way out of an app that hangs, even after a stop.
+Each Ctrl+C takes the run one step on from where it is:
 
-Each Ctrl+C and SIGTERM that drains or stops is swallowed, so the process lives on and the run returns its result. There is no option to leave SIGTERM out. The hook counts its own presses, so a drain your app asks for itself does not make the next Ctrl+C a stop. Disposing the hook unhooks both. The hook needs a run, so hook it once the run has started: before that, Ctrl+C ends the process as the operating system would, and nothing has started that a drain could let finish. See [The terminal display](terminal-ui.md#draining-and-stopping).
+- **A Ctrl+C on a run with no drain applied** drains it.
+- **A Ctrl+C on a run with a drain applied**, or **a SIGTERM** at any time, stops it. SIGTERM skips the drain because a process manager kills the process soon after sending it.
+- **Once a stop is applied**, whoever asked for it: the hook, your app, or Dagline itself after a journal write failed, nothing more is asked and nothing is swallowed, so the operating system ends the process. That is the way out of an app that hangs, even after a stop.
+
+So two presses on a run nobody has drained drain it and then stop it. The hook reads where the run is from its snapshot, so it does not matter who asked for the drain or the stop: one press on a run your app drained with `Drain` stops it, and a press on a run your app stopped, with `Stop` or its token, goes to the operating system and ends the process.
+
+Each Ctrl+C and SIGTERM that drains or stops is swallowed, so the process lives on and the run returns its result. There is no option to leave SIGTERM out. Disposing the hook unhooks both. The hook needs a run, so hook it once the run has started: before that, Ctrl+C ends the process as the operating system would, and nothing has started that a drain could let finish. See [The terminal display](terminal-ui.md#draining-and-stopping).
 
 On Windows, .NET raises SIGTERM when the machine shuts down or the user logs off, and Windows ends the process a few seconds later whatever the hook does. On a platform where .NET cannot hook SIGTERM, the hook listens to Ctrl+C alone.
 
@@ -279,7 +283,7 @@ The wait ends in one of two ways:
 
 Nothing else ends it: cancelling the token again and requesting a drain change nothing. A clock that refuses to make the grace period's timer, as `InstantClock` from `Dagline.Testing` does once it is past its guard, makes the grace period run out at once, and a timer that throws as the run disposes it is let go of all the same, so the run still returns its result. An operator who cannot wait kills the process, which the journal survives.
 
-When the grace period runs out, the run publishes a <xref:Dagline.GraceEnded> event. Then each task still running is recorded as **cancelled**, in declaration order, with the message `still running when the run stopped waiting`, and the run **lets go** of it: the run's result completes while that body may still be running, and nothing the body does afterwards changes anything. [Writing tasks](writing-tasks.md#a-task-the-run-has-let-go-of) says what such a task sees. A task that ignores cancellation therefore cannot hang your process.
+When the grace period runs out, the run publishes a <xref:Dagline.GraceEnded> event. Then each task still running is recorded as **cancelled**, in declaration order, with the message `still running when the grace period ended`, and the run **lets go** of it: the run's result completes while that body may still be running, and nothing the body does afterwards changes anything. [Writing tasks](writing-tasks.md#a-task-the-run-has-let-go-of) says what such a task sees. A task that ignores cancellation therefore cannot hang your process.
 
 Both extremes are a setting:
 
@@ -319,14 +323,14 @@ The run outcome is **stopped** when a drain or a stop was applied and at least o
 
 A run on a [journal](journals.md) writes to it all through the run. If a write fails, because the disk is full or the file is gone, the run can no longer record what it does, so Dagline stops it rather than let hours of unrecorded work pile up:
 
-- Dagline stops the run itself. A <xref:Dagline.StopRequested> event is published with `By` set to <xref:Dagline.StopRequester.Dagline>, unless a stop was already in progress, and from then on the stop is like any other: nothing new starts, running tasks see their token signalled, and the run waits the grace period.
+- Dagline stops the run itself. A <xref:Dagline.StopRequested> event is published with `By` set to <xref:Dagline.StopRequester.Dagline>, and the snapshot's `Stop.Reason` is <xref:Dagline.StopReason.JournalWriteFailed>, unless a stop was already in progress, whose reason stays `AppAsked`. From then on the stop is like any other: nothing new starts, running tasks see their token signalled, and the run waits the grace period. To tell why a run was stopped, read <xref:Dagline.StopState.Reason> of `Snapshot.Stop`, not `By`.
 - Neither a drain nor your token cancelled shortens that wait.
 - Dagline stops the run whichever write failed, but for the run's end below: a settle, a checkpoint save, the entry that says a task started, or the run's own start entry. (A new journal's first line that cannot be written is not this: the start throws <xref:Dagline.JournalAccessException>.) When the run's start entry fails, `RunStarted` and the ready events of the tasks that depend on nothing are still published, and the stop by Dagline follows with no task running, so the run ends at once.
 - Nothing more starts. A task whose start could not be written does not start, and stays ready. The dependents of a task whose settle could not be written become ready and do not start.
 - Nothing more is written to the journal. Events still describe what happens, so reporters show the run to its end, but none of it is recorded.
 - The run ends with the run outcome **unrecorded**, and nothing is thrown. Unrecorded takes precedence over the other three: a run whose last settle could not be written is not called complete. <xref:Dagline.RunEnded> carries it in `Outcome`, with the file system's failure beside it in `JournalError`: an `IOException`, or an `UnauthorizedAccessException` when the process may no longer write the file. The run's result, the same as ever, carries the same outcome and error in <xref:Dagline.RunResult.Outcome> and <xref:Dagline.RunResult.JournalError>, its reporter errors and its final snapshot, whose `Outcome` is unrecorded too.
-- A checkpoint save that fails, or that comes after a failed write, throws <xref:Dagline.JournalWriteException> to the task that called it, with the snapshot as of that save. It is the only place the exception is thrown.
-- The one exception is the last write of a run, its end. By then every settle is on disk and nothing is left to stop, so the run keeps the outcome it reached, and `RunEnded` and the result carry the error beside it in `JournalError`. The journal has no end recorded.
+- A checkpoint save that fails, or that comes after a failed write, throws <xref:Dagline.JournalWriteException> to the task that called it, with the file system's failure as its `InnerException`. It is the only place the exception is thrown. The exception carries no snapshot: to learn the run's state at that moment, a task reads its <xref:Dagline.TaskContext>, and the app reads <xref:Dagline.Run.Current> or the reporter's snapshot.
+- The one exception is the last write of a run, its end. By then every settle is on disk and nothing is left to stop, so the run keeps the outcome it reached, and `RunEnded` and the result carry the error beside it in `JournalError`. The journal has no end recorded, and <xref:Dagline.RunEnded.JournalListsTheRunAsDied> is true.
 
 ```csharp
 var result = await Runner.RunAsync(graph, options, cancellationToken);
@@ -400,6 +404,6 @@ A run on a journal then holds, opens and reads it, also before anything has happ
 
 The first three carry the journal's `Id` and `Directory`; for a directory that cannot be created, `JournalAccessException.Id` is null. Each message names the file or directory and says what could not be done with it. See [Journals](journals.md#when-a-journal-cannot-be-used) for what each means for the operator.
 
-`RunConfigurationException` and the journal exceptions derive from <xref:Dagline.DaglineException>, the base of every exception that Dagline itself throws.
+`RunConfigurationException` and the journal exceptions derive from <xref:Dagline.DaglineException>, the base of every exception for a failure Dagline detects. A mistake in a call throws the standard .NET exception for it instead, such as `ArgumentException` or `InvalidOperationException`, and `ReportedFailureException` is a task's own signal, which the run catches.
 
 A graph that cannot run never reaches `RunAsync`. `Build` refuses it with a <xref:Dagline.GraphException>, which has the same base: see [Build errors](defining-a-graph.md#build-errors).

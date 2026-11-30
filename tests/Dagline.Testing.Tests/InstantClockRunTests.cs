@@ -63,7 +63,7 @@ public class InstantClockRunTests
         var clock = new InstantClock(TimeSpan.FromDays(1));
         var builder = new GraphBuilder();
         var stuck = builder.Task("stuck", context => context.WaitUntilAsync(TimeSpan.FromHours(1), _ => Task.FromResult(false)));
-        var reporter = new HeldUntilDroppedReporter();
+        var reporter = RecordingReporter.HeldAt("run ended: incomplete", honoursToken: true);
 
         var result = await Runner.RunAsync(
             builder.Build(),
@@ -112,7 +112,7 @@ public class InstantClockRunTests
         result.Outcome.ShouldBe(RunOutcome.Stopped);
         result.ReporterErrors.ShouldBeEmpty();
         result.Snapshot[stubborn.Path].Status.ShouldBe(NodeStatus.Cancelled);
-        result.Snapshot[stubborn.Path].Message.ShouldBe("still running when the run stopped waiting");
+        result.Snapshot[stubborn.Path].Message.ShouldBe("still running when the grace period ended");
         recorder.Events.Where(e => e is StopRequested or GraceEnded).Select(e => e.GetType())
             .ShouldBe([typeof(StopRequested), typeof(GraceEnded)]);
     }
@@ -129,17 +129,5 @@ public class InstantClockRunTests
 
         result.Snapshot.Ended.ShouldBe(_start.AddHours(1));
         clock.GetUtcNow().ShouldBe(_start.AddHours(1));
-    }
-
-    /// <summary>Handles every event at once but the one that says the run ended, whose call returns only once its token is cancelled.</summary>
-    private sealed class HeldUntilDroppedReporter : IReporter
-    {
-        public async ValueTask OnEventAsync(RunEvent runEvent, Snapshot snapshot, CancellationToken cancellationToken)
-        {
-            if (runEvent is RunEnded)
-            {
-                await Task.Delay(Timeout.Infinite, cancellationToken);
-            }
-        }
     }
 }

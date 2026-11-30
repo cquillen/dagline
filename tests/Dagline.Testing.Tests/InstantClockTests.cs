@@ -31,21 +31,39 @@ public class InstantClockTests
     }
 
     [Test]
-    public async Task With_several_delays_in_flight_the_time_advances_by_each_and_never_moves_backwards()
+    public async Task Delays_made_one_after_another_move_the_time_by_their_sum()
     {
         var clock = new InstantClock();
-        var started = clock.GetTimestamp();
-        var seen = new List<DateTimeOffset>();
 
-        await Task.WhenAll(
-            Task.Delay(TimeSpan.FromMinutes(1), clock).ContinueWith(_ => { lock (seen) { seen.Add(clock.GetUtcNow()); } }, TaskScheduler.Default),
-            Task.Delay(TimeSpan.FromMinutes(2), clock).ContinueWith(_ => { lock (seen) { seen.Add(clock.GetUtcNow()); } }, TaskScheduler.Default),
-            Task.Delay(TimeSpan.FromMinutes(3), clock).ContinueWith(_ => { lock (seen) { seen.Add(clock.GetUtcNow()); } }, TaskScheduler.Default));
+        await Task.Delay(TimeSpan.FromMinutes(1), clock);
+        await Task.Delay(TimeSpan.FromMinutes(2), clock);
+        await Task.Delay(TimeSpan.FromMinutes(3), clock);
 
         clock.GetUtcNow().ShouldBe(_start.AddMinutes(6));
-        clock.GetElapsedTime(started).ShouldBe(TimeSpan.FromMinutes(6));
+    }
+
+    [Test]
+    public async Task With_several_delays_in_flight_the_time_ends_between_the_latest_and_their_sum_and_never_moves_backwards()
+    {
+        // Only what every firing order gives: whether a delay is made before another fires is the thread pool's choice, and
+        // nothing public can hold a firing back. Exact times for concurrent delays are pinned on the harness's own clock.
+        var clock = new InstantClock();
+        Task[] delays =
+        [
+            Task.Delay(TimeSpan.FromMinutes(1), clock),
+            Task.Delay(TimeSpan.FromMinutes(2), clock),
+            Task.Delay(TimeSpan.FromMinutes(3), clock),
+        ];
+        var seen = new List<DateTimeOffset>();
+
+        await Task.WhenAll(delays.Select(delay => delay.ContinueWith(_ => { lock (seen) { seen.Add(clock.GetUtcNow()); } }, TaskScheduler.Default)));
+
+        var end = clock.GetUtcNow();
+        end.ShouldBeInRange(_start.AddMinutes(3), _start.AddMinutes(6));
+        clock.GetElapsedTime(0).ShouldBe(end - _start);
         seen.Count.ShouldBe(3);
-        seen.ShouldAllBe(time => time > _start && time <= _start.AddMinutes(6));
+        seen.ShouldBe(seen.Order().ToList());
+        seen.ShouldAllBe(time => time >= _start.AddMinutes(1) && time <= end);
     }
 
     [Test]

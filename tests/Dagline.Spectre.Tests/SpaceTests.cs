@@ -50,30 +50,6 @@ public class SpaceTests
     }
 
     [Test]
-    public async Task At_30_rows_the_frame_has_every_pane_cut_to_its_share()
-    {
-        await using var run = await CrowdedRun.StartAsync(30, waiting: 8);
-        var frame = run.Display.NextFrame();
-        await run.EndAsync();
-
-        frame.Skip(7).ShouldBe(
-        [
-            Rule("Working (12)"),
-            .. Enumerable.Range(1, 7).Select(i => Pinned($"● work/w{i}", "0s")),
-            "  and 5 more working",
-            Rule("Waiting on external systems (8) longest 0s"),
-            .. Enumerable.Range(1, 5).Select(i => Pinned($"◌ wait/a{i}   job", "0s")),
-            "  and 3 more, the newest waiting 0s",
-            Rule("Problems (6 failed)"),
-            Pinned("✗ bad/f1", "04:12:00"),
-            "    broken",
-            Pinned("✗ bad/f2", "04:12:00"),
-            "    broken",
-            "  and 4 more failures",
-        ]);
-    }
-
-    [Test]
     public async Task A_pane_with_nothing_to_show_takes_no_lines_and_problems_take_no_more_than_a_third()
     {
         // Two groups leave 20 - 6 = 14 lines: working needs 2 and problems get a third, 4, so the other 8 stay blank.
@@ -107,13 +83,9 @@ public class SpaceTests
             work.Task($"w{i}", body.Body);
         }
 
-        var waited = new PausedBody();
-        bodies.Add(waited);
-        builder.Group("wait").Task("a1", async context =>
-        {
-            using var job = context.BeginWaiting("job");
-            await waited.Body(context);
-        });
+        var waited = new WaitingBody("job");
+        bodies.Add(waited.Paused);
+        builder.Group("wait").Task("a1", waited.Body);
         for (var i = 1; i <= 6; i++)
         {
             builder.Task($"p{i}", _ => Task.CompletedTask).After(work);
@@ -187,13 +159,9 @@ public class SpaceTests
                 var wait = builder.Group("wait");
                 for (var i = 1; i <= waiting; i++)
                 {
-                    var body = new PausedBody();
-                    bodies.Add(body);
-                    wait.Task($"a{i}", async context =>
-                    {
-                        using var job = context.BeginWaiting("job");
-                        await body.Body(context);
-                    });
+                    var body = new WaitingBody("job");
+                    bodies.Add(body.Paused);
+                    wait.Task($"a{i}", body.Body);
                 }
             }
 

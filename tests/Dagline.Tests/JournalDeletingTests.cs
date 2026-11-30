@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
@@ -11,8 +12,8 @@ public class JournalDeletingTests
         var builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
         var graph = builder.Build();
-        var kept = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
-        var deleted = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var kept = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
+        var deleted = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
 
         await Journals.DeleteAsync(temporary.Path, deleted.Snapshot.Journal!.Id);
 
@@ -29,16 +30,16 @@ public class JournalDeletingTests
         var load = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
-        var holder = new RecordingReporter();
-        var holding = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.New(temporary.Path), Reporters = [holder] });
-        await load.Started;
-        var id = (await holder.Source).Current.Journal!.Id;
+        var holding = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
+        holding.Pump();
+        var id = holding.Run.Current.Journal!.Id;
 
         var thrown = await Should.ThrowAsync<JournalInUseException>(() => Journals.DeleteAsync(temporary.Path, id));
 
         (thrown.Id, thrown.Directory).ShouldBe((id, temporary.Path));
         load.Release();
-        (await holding).Outcome.ShouldBe(RunOutcome.Complete);
+        holding.Pump();
+        holding.Finish(TimeSpan.Zero).Outcome.ShouldBe(RunOutcome.Complete);
         (await Journals.ListAsync(temporary.Path)).Journals.ShouldHaveSingleItem().Ending.ShouldBe(JournalEnding.Complete);
     }
 
@@ -77,19 +78,13 @@ public class JournalDeletingTests
     }
 
     [Test]
-    public void An_id_not_in_the_id_format_is_refused_by_the_call_itself()
-    {
-        Should.Throw<ArgumentException>(() => { _ = Journals.DeleteAsync("journals", "../20261111T041200Z-a3f9c2"); })
-            .ParamName.ShouldBe("id");
-    }
-
-    [Test]
     [Arguments("../20261111T041200Z-a3f9c2")]
     [Arguments("20261111T041200Z-A3F9C2")]
     [Arguments("")]
-    public async Task Deleting_an_id_not_in_the_id_format_is_an_argument_error(string id)
+    public void An_id_not_in_the_id_format_is_refused_by_the_call_itself(string id)
     {
-        (await Should.ThrowAsync<ArgumentException>(() => Journals.DeleteAsync("journals", id))).ParamName.ShouldBe("id");
+        Should.Throw<ArgumentException>(() => { _ = Journals.DeleteAsync("journals", id); })
+            .ParamName.ShouldBe("id");
     }
 
     [Test]

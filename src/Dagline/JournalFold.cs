@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Dagline;
 
 /// <summary>
@@ -30,7 +32,7 @@ internal sealed class JournalFold
     {
         Id = header.Id;
         Created = header.Created;
-        // A journal written before descriptions were kept as one line may hold line breaks in its own.
+        // A description in a journal may hold line breaks: the format never forbade them.
         Description = LineBreaks.OneLineOrNone(header.Description);
     }
 
@@ -145,6 +147,11 @@ internal sealed class JournalFold
             case RunEndedEntry ended:
                 _latestRunEnded = ended;
                 break;
+            case HeaderEntry:
+                // A header after the first line has always been read and ignored: only the first line's header names the journal.
+                break;
+            default:
+                throw new UnreachableException($"The fold does not take the entry {entry.GetType().Name}.");
         }
     }
 }

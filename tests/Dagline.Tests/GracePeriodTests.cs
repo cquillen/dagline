@@ -1,6 +1,5 @@
 using Dagline.Testing;
 using Dagline.TestSupport;
-using Microsoft.Extensions.Time.Testing;
 
 namespace Dagline.Tests;
 
@@ -11,8 +10,7 @@ namespace Dagline.Tests;
 /// </summary>
 public class GracePeriodTests
 {
-    private const string _leftBehind = "still running when the run stopped waiting";
-    private static readonly DateTimeOffset _runStart = new(2026, 11, 11, 4, 12, 0, TimeSpan.Zero);
+    private const string _leftBehind = "still running when the grace period ended";
 
     [Test]
     public void The_grace_period_is_30_seconds_by_default()
@@ -66,6 +64,27 @@ public class GracePeriodTests
     }
 
     [Test]
+    public void A_task_let_go_of_when_the_grace_period_runs_out_says_the_grace_period_ended()
+    {
+        var load = new PausedBody();
+        var builder = new GraphBuilder();
+        var loadTask = builder.Task("load", async context =>
+        {
+            context.SetMessage("loaded 40 of 100 entities");
+            await load.Body(context);
+        });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, GracePeriod = TimeSpan.FromSeconds(10) });
+        run.Pump();
+
+        run.Run.Stop();
+        run.Pump();
+        run.Advance(TimeSpan.FromSeconds(10));
+        var result = run.Finish(TimeSpan.Zero);
+
+        result.Snapshot[loadTask.Path].Message.ShouldBe("still running when the grace period ended");
+    }
+
+    [Test]
     public void The_wait_ends_when_the_last_running_task_ends_before_the_grace_period_is_over()
     {
         var load = new StoppedBody();
@@ -83,29 +102,6 @@ public class GracePeriodTests
         reporter.Events.OfType<GraceEnded>().ShouldBeEmpty();
         reporter.Lines[^1].ShouldBe("run ended: stopped");
         result.Snapshot.Ended.ShouldBe(runStart);
-    }
-
-    [Test]
-    public async Task The_snapshot_carries_the_grace_period_and_the_deadline()
-    {
-        var clock = new FakeTimeProvider(_runStart);
-        var load = new StoppedBody();
-        var builder = new GraphBuilder();
-        builder.Task("load", load.Body);
-        using var stop = new CancellationTokenSource();
-        var reporter = new RecordingReporter();
-
-        var run = Runner.RunAsync(
-            builder.Build(),
-            new RunOptions { Journal = Journal.None, TimeProvider = clock, GracePeriod = TimeSpan.FromMinutes(2), Reporters = [reporter] },
-            cancellationToken: stop.Token);
-        await load.Started;
-        clock.Advance(TimeSpan.FromSeconds(10));
-        await stop.CancelAsync();
-        var result = await run;
-
-        var requestedAt = _runStart.AddSeconds(10);
-        StopFacts(result.Snapshot).ShouldBe((requestedAt, TimeSpan.FromMinutes(2), requestedAt.AddMinutes(2), StopRequester.App));
     }
 
     [Test]
@@ -321,7 +317,9 @@ public class GracePeriodTests
         load.Release();
     }
 
+    // Apart from every other test: the unobserved-exception event is process-wide, so another test's exception would fail this one.
     [Test]
+    [NotInParallel]
     [Arguments(false)]
     [Arguments(true)]
     public async Task A_body_let_go_that_ends_later_changes_nothing_and_raises_nothing(bool throws)
@@ -389,11 +387,5 @@ public class GracePeriodTests
                 unobserved.Add(args.Exception);
             }
         }
-    }
-
-    private static (DateTimeOffset RequestedAt, TimeSpan GracePeriod, DateTimeOffset? Deadline, StopRequester By) StopFacts(Snapshot snapshot)
-    {
-        var stop = snapshot.Stop.ShouldNotBeNull();
-        return (stop.RequestedAt, stop.GracePeriod, stop.Deadline, stop.By);
     }
 }

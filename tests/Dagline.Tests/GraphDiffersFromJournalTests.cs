@@ -10,7 +10,7 @@ public class GraphDiffersFromJournalTests
         using var temporary = new TemporaryDirectory();
         var fail = true;
         var full = Full();
-        var first = await Runner.RunAsync(full.Graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(full.Graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var id = first.Snapshot.Journal!.Id;
 
         var smaller = new GraphBuilder();
@@ -18,10 +18,10 @@ public class GraphDiffersFromJournalTests
         var reporter = new RecordingReporter();
         var second = await Runner.RunAsync(
             smaller.Build(),
-            new RunOptions { Journal = Journal.Continue(temporary.Path, id), Reporters = [reporter] });
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id), Reporters = [reporter] });
         fail = false;
         var returned = Full();
-        var third = await Runner.RunAsync(returned.Graph, new RunOptions { Journal = Journal.Continue(temporary.Path, id) });
+        var third = await Runner.RunAsync(returned.Graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) });
 
         first.Outcome.ShouldBe(RunOutcome.Incomplete);
         reporter.Lines.ShouldBe(["run started", "run ended: complete"]);
@@ -52,14 +52,14 @@ public class GraphDiffersFromJournalTests
         var before = new GraphBuilder();
         before.Task("a", _ => Task.CompletedTask);
         before.Group("b").Task("x", _ => Task.CompletedTask);
-        var first = await Runner.RunAsync(before.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(before.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
 
         var after = new GraphBuilder();
         var ax = after.Group("a").Task("x", _ => Task.CompletedTask);
         var b = after.Task("b", _ => Task.CompletedTask);
         var second = await Runner.RunAsync(
             after.Build(),
-            new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
 
         second.Snapshot.JournalPathsNotInGraph.ShouldBe(2);
         second.Snapshot.JournalPathsNotInGraphUnsucceeded.ShouldBe(0);
@@ -90,14 +90,14 @@ public class GraphDiffersFromJournalTests
         builder.Task("gone", _ => Task.CompletedTask);
         builder.Task("broken", context => throw context.Fail("bad data"));
         var graph = builder.Build();
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var id = first.Snapshot.Journal!.Id;
         fail = false;
-        var second = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.Continue(temporary.Path, id) }, cancellationToken: stop.Token);
+        var second = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) }, cancellationToken: stop.Token);
 
         var smaller = new GraphBuilder();
         smaller.Task("check", _ => Task.CompletedTask);
-        var third = await Runner.RunAsync(smaller.Build(), new RunOptions { Journal = Journal.Continue(temporary.Path, id) });
+        var third = await Runner.RunAsync(smaller.Build(), new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) });
 
         first.Snapshot.JournalPathsNotInGraph.ShouldBe(0);
         second.Snapshot.JournalPathsNotInGraph.ShouldBe(0);
@@ -112,13 +112,13 @@ public class GraphDiffersFromJournalTests
         var builder = new GraphBuilder();
         builder.Group("shard-1").Task("load", _ => Task.CompletedTask);
         builder.Group("shard-2").Task("load", context => throw context.Fail("bad data"));
-        var first = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
 
         var shardOne = new GraphBuilder();
         shardOne.Group("shard-1").Task("load", _ => Task.CompletedTask);
         var second = await Runner.RunAsync(
             shardOne.Build(),
-            new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) });
 
         first.Outcome.ShouldBe(RunOutcome.Incomplete);
         second.Outcome.ShouldBe(RunOutcome.Complete);
@@ -131,12 +131,12 @@ public class GraphDiffersFromJournalTests
     {
         using var temporary = new TemporaryDirectory();
         var summaries = 0;
-        var first = await Runner.RunAsync(Shards("shard-3"), new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(Shards("shard-3"), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var id = first.Snapshot.Journal!.Id;
-        var same = await Runner.RunAsync(Shards("shard-3"), new RunOptions { Journal = Journal.Continue(temporary.Path, id) });
+        var same = await Runner.RunAsync(Shards("shard-3"), new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) });
         var grown = await Runner.RunAsync(
             Shards("shard-3", "shard-4"),
-            new RunOptions { Journal = Journal.Continue(temporary.Path, id) });
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) });
 
         var summary = NodePath.Parse("summary");
         same.Snapshot[summary].IsEarlierSuccess.ShouldBeTrue();

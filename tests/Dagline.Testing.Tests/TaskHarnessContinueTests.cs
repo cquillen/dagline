@@ -1,26 +1,7 @@
-using Dagline.TestSupport;
-
 namespace Dagline.Testing.Tests;
 
 public class TaskHarnessContinueTests
 {
-    [Test]
-    public async Task A_second_run_hands_the_task_the_checkpoint_it_saved_before_failing()
-    {
-        var seen = new List<string>();
-        await using var harness = TaskHarness.For(async context =>
-        {
-            seen.Add(context.Checkpoint);
-            await context.SaveCheckpointAsync("job-17");
-            throw context.Fail("job 17 failed");
-        });
-
-        await harness.RunAsync();
-        await harness.RunAsync();
-
-        seen.ShouldBe(["", "job-17"]);
-    }
-
     [Test]
     public async Task The_outcome_holds_the_checkpoint_the_task_saved_before_failing_and_the_next_run_sees_it_too()
     {
@@ -44,6 +25,26 @@ public class TaskHarnessContinueTests
 
         var outcome = await harness.RunAsync();
 
+        outcome.Checkpoint.ShouldBe("");
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("")]
+    public async Task A_null_or_empty_seed_plants_no_checkpoint(string? seed)
+    {
+        string? seen = null;
+        await using var harness = TaskHarness.For(
+            context =>
+            {
+                seen = context.Checkpoint;
+                throw context.Fail("not yet");
+            },
+            checkpoint: seed);
+
+        var outcome = await harness.RunAsync();
+
+        seen.ShouldBe("");
         outcome.Checkpoint.ShouldBe("");
     }
 

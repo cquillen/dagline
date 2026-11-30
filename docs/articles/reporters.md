@@ -25,9 +25,9 @@ An **event** is a record of one thing that happened in the run, with the time it
 | <xref:Dagline.WaitingChanged> | When a running task begins waiting on an external system and when it stops: once each per wait, however many waiting scopes overlap. | The path of the task, whether it is now waiting, the text saying what it waits for, and when the wait began. |
 | <xref:Dagline.GroupSettled> | When the last task beneath a group settles, after that task's event and deepest group first. Never for a group with no tasks beneath it, and never for one made only of earlier successes, which is settled from the start. | The path of the group, its status, and its <xref:Dagline.TaskCounts>: the tasks beneath it per status, with the earlier successes among the succeeded counted apart. Not the warnings beneath it: read the group's `WarningCount` from the snapshot handed with the event. |
 | <xref:Dagline.DrainRequested> | When the run applies a drain, at most once per run, and never once a stop has been applied. From then on nothing starts, and the running tasks finish as they would. | Nothing beyond its time: a drain only comes from the app. |
-| <xref:Dagline.StopRequested> | When the run applies a stop, at most once per run, after `DrainRequested` when a drain came first. From then on nothing starts. | Who asked, `By`: the app by cancelling the run's token, or Dagline when a journal write failed. The grace period: how long the run will wait for its running tasks. `Timeout.InfiniteTimeSpan` means it waits until they have ended. |
-| <xref:Dagline.GraceEnded> | When the grace period runs out after a stop with tasks still running, at most once per run. Never when the last running task ended in time. | Nothing beyond its time: only the grace period running out ends the wait. The tasks left behind follow, each cancelled. |
-| <xref:Dagline.RunEnded> | Last, once per run. | The run outcome, always, and the journal's error beside it in `JournalError` when a write failed: a run whose journal could no longer be written ends unrecorded. |
+| <xref:Dagline.StopRequested> | When the run applies a stop, at most once per run, after `DrainRequested` when a drain came first. From then on nothing starts. | Who asked, `By`: the app or Dagline. Why is on the snapshot handed with it, in <xref:Dagline.StopState.Reason> of `Snapshot.Stop`: `AppAsked`, or `JournalWriteFailed` for the stop Dagline applies after a journal write failed. The grace period: how long the run will wait for its running tasks. `Timeout.InfiniteTimeSpan` means it waits until they have ended. |
+| <xref:Dagline.GraceEnded> | When the grace period runs out after a stop with tasks still running, at most once per run. Never when the last running task ended in time. | Nothing beyond its time: only the grace period running out ends the wait. The tasks the run lets go of follow, each cancelled. |
+| <xref:Dagline.RunEnded> | Last, once per run. | The run outcome, always, and the journal's error beside it in `JournalError` when a write failed: a run whose journal could no longer be written ends unrecorded. <xref:Dagline.RunEnded.JournalListsTheRunAsDied> is true when only the run's end could not be written. |
 
 An event carries everything needed to print a line about it, so a reporter that prints a line per event looks nothing up.
 
@@ -37,7 +37,7 @@ Nothing an event carries is ever null, except the text of a wait the task gave n
 
 A change and everything that follows from it at once are one step. The events of a step all have the same time and come in a fixed order, causes before effects:
 
-1. The change itself: the run starting, a task settling, a drain or a stop being applied, or the grace period running out with the tasks it leaves behind.
+1. The change itself: the run starting, a task settling, a drain or a stop being applied, or the grace period running out with the tasks the run lets go of.
 2. Every task that this blocks, pending to blocked.
 3. Every task whose dependencies are now all met, pending to ready.
 4. Every group that is now settled, deepest first.
@@ -47,7 +47,7 @@ Each list is in declaration order. The steps of a run never overlap, so the even
 
 Once a drain or a stop has been applied, the last group is always empty: nothing starts.
 
-A warning is a step of its own, and so is a drain or a stop being applied, and so is a task beginning or ending a wait. A drain or a stop applied before any task has started gives `RunStarted`, the tasks that become ready, `DrainRequested` or `StopRequested` (both, the drain first, when both were made), then `RunEnded`. When the grace period runs out with tasks still running, `GraceEnded` comes first, then each task it leaves behind, cancelled, in declaration order. A task that settles while it is still waiting ends its wait in the step in which it settles: the `WaitingChanged` that ends it comes immediately before that task's `TaskStatusChanged`, so a settled task is never waiting.
+A warning is a step of its own, and so is a drain or a stop being applied, and so is a task beginning or ending a wait. A drain or a stop applied before any task has started gives `RunStarted`, the tasks that become ready, `DrainRequested` or `StopRequested` (both, the drain first, when both were made), then `RunEnded`. When the grace period runs out with tasks still running, `GraceEnded` comes first, then each task the run lets go of, cancelled, in declaration order. A task that settles while it is still waiting ends its wait in the step in which it settles: the `WaitingChanged` that ends it comes immediately before that task's `TaskStatusChanged`, so a settled task is never waiting.
 
 ### Waiting is a marker
 
@@ -89,7 +89,7 @@ The run, every group and every task count their tasks with one type, <xref:Dagli
 | `counts[status]` | The tasks with that status. |
 | <xref:Dagline.TaskCounts.Total> | Every task, whatever its status. |
 | <xref:Dagline.TaskCounts.Settled> | The tasks whose status is settled: succeeded, failed, blocked or cancelled. With `Total` it says how far the run has got. |
-| <xref:Dagline.TaskCounts.Unsucceeded> | `Total` less the succeeded: what a later run of the journal has left to do. |
+| <xref:Dagline.TaskCounts.Unsucceeded> | `Total` less the succeeded: what a later run of the journal has left to do. On a run with no journal, which no later run continues, <xref:Dagline.Snapshot.LeftForALaterRun> is 0; on a run with a journal it is this count of the run's `Counts`. |
 | <xref:Dagline.TaskCounts.EarlierSuccesses> | The earlier successes, among the succeeded: kept from an earlier run of the journal, so the rest of the succeeded are what this run did. |
 | <xref:Dagline.TaskCounts.Waiting> | The running tasks that are waiting on an external system. |
 | <xref:Dagline.TaskCounts.Working> | The running tasks that are not. With `Waiting` it makes up the running, and no task is in both. |
@@ -106,7 +106,7 @@ var line = $"{counts.Settled}/{counts.Total} settled, {counts.Working} working, 
 A snapshot also answers the questions a summary asks, each in declaration order, so every reporter's summary agrees:
 
 - <xref:Dagline.Snapshot.Failed> lists the failed tasks. Each has its <xref:Dagline.NodeSnapshot.Failure> kind, its message and its detail lines.
-- <xref:Dagline.Snapshot.Cancelled> lists the cancelled tasks: those that were running when the run was stopped and ended because of it, or were left behind when the grace period ran out. Each keeps its message, detail lines, warnings and the progress it had reported.
+- <xref:Dagline.Snapshot.Cancelled> lists the cancelled tasks: those that were running when the run was stopped and ended because of it, or that the run let go of when the grace period ran out. Each keeps its message, detail lines, warnings and the progress it had reported.
 - <xref:Dagline.Snapshot.NeverReached> lists the tasks a drained or stopped run never started, which stay pending or ready. It is empty until the run has ended.
 - <xref:Dagline.Snapshot.WarningCount> counts every warning added, and <xref:Dagline.Snapshot.WithWarnings> lists the tasks that have any. Each task keeps its first 100 warnings in <xref:Dagline.NodeSnapshot.Warnings> and counts the rest in <xref:Dagline.NodeSnapshot.WarningsOmitted>.
 - <xref:Dagline.Snapshot.Blocked> has one <xref:Dagline.BlockedTasks> for each failed task that blocked anything: the tasks it blocked and the *roots*, the highest nodes whose every task it blocked. Name the roots and count the tasks, and a failure that blocked a thousand tasks beneath one group is one short line. <xref:Dagline.Snapshot.TryGetBlocked*> finds the entry for one failed task by its path, and gives `false` for a task that blocked nothing.
@@ -178,9 +178,9 @@ A run that continues a [journal](journals.md) begins with its earlier successes 
 - <xref:Dagline.Snapshot.SetAside> lists the tasks whose earlier success this run set aside, in declaration order. They start pending and run again.
 - <xref:Dagline.Snapshot.JournalPathsNotInGraph> counts the paths the journal holds that this graph does not have as a task, and <xref:Dagline.Snapshot.JournalPathsNotInGraphUnsucceeded> how many of those have not succeeded.
 
-An earlier success keeps its whole outcome, warnings included, so `WarningCount` and `WithWarnings` cover every task in the graph. A reporter that lists warnings in its summary lists <xref:Dagline.Snapshot.WithWarningsInThisRun>, and can count those of earlier runs, which an earlier summary listed, from <xref:Dagline.Snapshot.EarlierSuccessesWithWarnings>.
+An earlier success keeps its whole outcome, warnings included, so `WarningCount` and `WithWarnings` cover every task in the graph. A reporter that lists warnings in its summary lists <xref:Dagline.Snapshot.WithWarningsInThisRun>, and can count those of earlier runs, which an earlier summary listed, from <xref:Dagline.Snapshot.EarlierSuccessesWithWarnings>: <xref:Dagline.Snapshot.EarlierSuccessesWarningCount> is the sum of their warnings. <xref:Dagline.Snapshot.LeftForALaterRun> is how many tasks a run that continues the journal has left, 0 when every task succeeded.
 
-A run whose journal can no longer be written is stopped by Dagline: `StopRequested` has `By` set to `StopRequester.Dagline`, unless the app had already asked for a stop, whose `StopRequested` stays the only one, with `By` set to `StopRequester.App`. Either way `RunEnded` carries the run outcome unrecorded, with the file system's failure in `JournalError`, and the final snapshot's `Outcome` is unrecorded too. When only the run's end could not be written, `RunEnded` carries the outcome the run reached with the error beside it. The plain-text reporter and the Spectre display each print the stop by Dagline, the end with the error, and a summary that says the journal is missing some of the run, or, after a failed end alone, that the journal lists the run as died.
+A run whose journal can no longer be written is stopped by Dagline: `StopRequested` has `By` set to `StopRequester.Dagline`, and the snapshot's `Stop.Reason` is `StopReason.JournalWriteFailed`, unless the app had already asked for a stop, whose `StopRequested` stays the only one, with `By` set to `StopRequester.App` and the reason `StopReason.AppAsked`. A reporter reads why from `Reason`, not from `By`. Either way `RunEnded` carries the run outcome unrecorded, with the file system's failure in `JournalError`, and the final snapshot's `Outcome` is unrecorded too. When only the run's end could not be written, `RunEnded` carries the outcome the run reached with the error beside it, and its `JournalListsTheRunAsDied` is true. The plain-text reporter and the Spectre display each print the stop by Dagline, the end with the error, and a summary that says the journal is missing some of the run, or, after a failed end alone, that the journal lists the run as died.
 
 ## What a reporter may rely on
 
@@ -334,7 +334,7 @@ What to know about the source:
 - **Progress is here and nowhere else.** A running task's <xref:Dagline.NodeSnapshot.StatusText>, <xref:Dagline.NodeSnapshot.Count> and <xref:Dagline.NodeSnapshot.Total> are as the task last reported them. Once the task has settled they stay as it left them.
 - **So is how long a task has waited.** While a task waits, <xref:Dagline.NodeSnapshot.WaitingSince> is when the wait began and <xref:Dagline.NodeSnapshot.WaitingText> what it waits for. Both are null while the task is working and once it has settled: the marker is live only.
 - **So is a drain.** <xref:Dagline.Snapshot.Drain> is null until a drain is applied. From the snapshot handed with `DrainRequested` on, it is a <xref:Dagline.DrainState> with the time it was applied. It stays null when a drain is requested once a stop has been applied, since such a drain changes nothing.
-- **So is the time left after a stop.** <xref:Dagline.Snapshot.Stop> is null until a stop is applied. From the snapshot handed with `StopRequested` on, it is a <xref:Dagline.StopState>: when the stop was applied, the grace period, the `Deadline` by which the run stops waiting at the latest, or null when the grace period is unlimited, and `By`, who asked for the stop. Since `Current` may be ahead of the events, a display reads `By` from the snapshot rather than waiting for `StopRequested`. A display can count down to the deadline on its own timer, with no event for each second.
+- **So is the time left after a stop.** <xref:Dagline.Snapshot.Stop> is null until a stop is applied. From the snapshot handed with `StopRequested` on, it is a <xref:Dagline.StopState>: when the stop was applied, the grace period, the `Deadline` by which the run stops waiting at the latest, or null when the grace period is unlimited, `By`, who asked for the stop, and `Reason`, why: `AppAsked`, or `JournalWriteFailed`. Since `Current` may be ahead of the events, a display reads `Reason` from the snapshot rather than waiting for `StopRequested`. A display can count down to the deadline on its own timer, with no event for each second.
 - **After the run has ended** `Current` is the final snapshot: the same one that is handed with `RunEnded` and returned on <xref:Dagline.RunResult.Snapshot>.
 
 A timer is the reporter's own concurrency. Dagline makes one call at a time into `OnEventAsync`, but it knows nothing of a loop the reporter started, so the reporter keeps the two apart itself. The example writes from `OnEventAsync` only after its loop has stopped. It also awaits the loop while handling `RunEnded`, so an exception from the loop leaves `OnEventAsync` and is reported like any other reporter error.
@@ -386,7 +386,7 @@ warnings: 1
     entity 9 has no region
 ```
 
-A stopped run prints the stop, the wait for its running tasks and each task the stop cancelled. Take a task `a`; a task `job` that requires `a` and waits on an external job; a task `slow` that ignores the stop; a task `tidy` that requires `job`; and a task `report` that runs after `job`. With the default grace period of 30 seconds, a stop while `job` waits prints:
+A stopped run prints the stop, the wait for its running tasks, each task the stop cancelled and the tasks it never reached. Take a task `a`; a task `job` that requires `a` and waits on an external job; a task `slow` that ignores the stop; a task `tidy` that requires `job`; and a task `report` that runs after `job`. With the default grace period of 30 seconds, a stop while `job` waits prints:
 
 ```text
 2026-11-11T04:12:00Z run started: 5 tasks
@@ -400,16 +400,19 @@ A stopped run prints the stop, the wait for its running tasks and each task the 
 2026-11-11T04:13:40Z waited job for 1m38s
 2026-11-11T04:13:40Z cancelled job in 1m39s
 2026-11-11T04:14:10Z grace period over: letting go of 1 task still running
-2026-11-11T04:14:10Z cancelled slow in 2m10s: still running when the run stopped waiting
+2026-11-11T04:14:10Z cancelled slow in 2m10s: still running when the grace period ended
 2026-11-11T04:14:10Z run ended: stopped in 2m10s
 tasks: 1 pending, 1 ready, 1 succeeded, 2 cancelled
 cancelled: 2
   job at 2026-11-11T04:13:40Z after 1m39s
   slow at 2026-11-11T04:14:10Z after 2m10s
-    message: still running when the run stopped waiting
+    message: still running when the grace period ended
+not reached: 2
+  tidy
+  report
 ```
 
-`job` ended because of the stop. `slow` was still running when the grace period was over, so the run let go of it. `tidy` and `report` were never reached: `tidy` stays pending, since a cancelled task never blocks, and `report` became ready and was not started.
+`job` ended because of the stop. `slow` was still running when the grace period was over, so the run let go of it. `tidy` and `report` were never reached, so the summary lists them under `not reached`: `tidy` stays pending, since a cancelled task never blocks, and `report` became ready and was not started.
 
 A run on a [journal](journals.md) names it, and says what it kept from earlier runs. Take a first run with the description `all shards` and the tasks `a` (it succeeded with a warning), `b` (it failed), `report` (after `b`; it succeeded), `old` (it failed) and `gone` (it succeeded). A second run continues it with a graph of `a`, `b` and `report`, and `b` now succeeds. `a` is an earlier success, `report` is set aside because `b` runs again, and `old` and `gone` are journal paths the graph no longer has, one of them not succeeded. The second run prints:
 
@@ -459,7 +462,7 @@ Every line about an event begins with the time of the event, read from the run's
 
 What to know about them:
 
-- **A settle with no message ends after the duration**, as `succeeded report in 1m15s` and `cancelled job in 1m39s` do. The detail lines of a task that succeeded or was cancelled are not printed. A task the run let go of has the message `still running when the run stopped waiting`.
+- **A settle with no message ends after the duration**, as `succeeded report in 1m15s` and `cancelled job in 1m39s` do. The detail lines of a task that succeeded or was cancelled are not printed. A task the run let go of has the message `still running when the grace period ended`.
 - **One task reads in the singular**: `1 running task` and `1 task still running`.
 - **The text of a wait is one line.** A line break in the text the task gave is printed as a space.
 - **A task that becomes ready is not printed, and neither is progress.** The log has one line when a task starts and one when it settles.
@@ -479,18 +482,19 @@ What to know about them:
 
 The summary follows the `run ended` line and has no timestamps. A section with nothing in it is left out, so a complete run with no journal and no warnings ends with the counts alone.
 
-1. **The journal**: on a run with a journal, `journal:` and the same text as the line after `run started`. After a failed journal write a line follows it: `unrecorded: the journal is missing some of what this run did`, or, when only the run's end could not be written, `the run's end is not recorded: the journal lists this run as died`.
-2. **The counts**: `tasks:` and the count of tasks per status. The tasks a stopped run never reached are counted here as pending and ready, and are not listed anywhere else.
+1. **The journal**: on a run with a journal, `journal:` and the same text as the line after `run started`. After a failed journal write a line follows it: `unrecorded: the journal is missing some of what this run did`, or, when only the run's end could not be written, as `RunEnded.JournalListsTheRunAsDied` says, `the run's end is not recorded: the journal lists this run as died`.
+2. **The counts**: `tasks:` and the count of tasks per status. The tasks a drained or stopped run never reached are counted here as pending and ready.
 3. **The failures**: `failed:` and the number of failed tasks, then each of them in declaration order. The first line of a failure has the path, the kind of failure (`reported` or `unexpected`), when the task failed and how long it had run. Beneath it, each only when there is something to show:
    - `progress:` the progress the task had reported when it failed. It reads `<text>`, `<count>`, `<count> of <total>`, or the text and the count joined by a comma. It is always one line: a line break in the status text is printed as a space.
    - `message:` its message.
    - `detail:` its detail lines, one to a line.
    - `blocked <n> tasks:` what the failure blocked, named by its roots: the highest nodes whose every task it blocked. A failure that blocked every task beneath a group names that one group.
 4. **The cancelled tasks**: `cancelled:` and the number of cancelled tasks, then each of them in declaration order, in the shape of a failure without its kind: the path, when the task was cancelled and how long it had run, then its `progress:`, `message:` and `detail:` lines, each only when there is something to show. A cancelled task blocks nothing, so it has no `blocked` line.
-5. **The warnings**: `warnings:` and the number of warnings of every task in the graph, kept or not, then each task that added any in this run, in declaration order, with the warnings that were kept beneath it. The warnings of earlier successes were listed by the run that added them, so they are one line after those: `from earlier runs, not listed again: <n> on <m> tasks`. They stay on each node in the snapshot.
-6. **What is left**: on a run with a journal, `left for a later run: <n> tasks`, the tasks that have not succeeded. A complete run has none.
-7. **The set-asides**: `set aside:` and the number of tasks whose earlier success was set aside, then each path.
-8. **The journal paths not in the graph**: `journal paths not in graph: <n> (<m> not succeeded)`.
+5. **The tasks not reached**: on a run that was drained or stopped, `not reached:` and the number of tasks the run never started, then each path in declaration order. These are the tasks of <xref:Dagline.Snapshot.NeverReached>, still pending or ready, which a later run has left to do.
+6. **The warnings**: `warnings:` and the number of warnings of every task in the graph, kept or not, then each task that added any in this run, in declaration order, with the warnings that were kept beneath it. The warnings of earlier successes were listed by the run that added them, so they are one line after those: `from earlier runs, not listed again: <n> on <m> tasks`, where `<n>` is `Snapshot.EarlierSuccessesWarningCount`. They stay on each node in the snapshot.
+7. **What is left**: on a run with a journal, `left for a later run: <n> tasks`, the tasks that have not succeeded, as `Snapshot.LeftForALaterRun` counts them. A complete run has none.
+8. **The set-asides**: `set aside:` and the number of tasks whose earlier success was set aside, then each path.
+9. **The journal paths not in the graph**: `journal paths not in graph: <n> (<m> not succeeded)`.
 
 ### The writer and the clock
 

@@ -15,7 +15,7 @@ public class SnapshotAnswerTests
         var clock = new FakeTimeProvider(_runStart);
         var earlierGraph = new GraphBuilder();
         earlierGraph.Task("earlier", _ => Task.CompletedTask);
-        var first = await Runner.RunAsync(earlierGraph.Build(), new RunOptions { Journal = Journal.New(temporary.Path), TimeProvider = clock });
+        var first = await Runner.RunAsync(earlierGraph.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path), TimeProvider = clock });
 
         var checking = new PausedBody();
         var noisyWork = new PausedBody();
@@ -59,7 +59,7 @@ public class SnapshotAnswerTests
         // Scripted, so that every report the bodies make before they pause has been applied when the test reads the run.
         var run = ScriptedRun.Start(
             builder.Build(),
-            new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id), TimeProvider = clock });
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id), TimeProvider = clock });
         run.Pump();
         clock.Advance(TimeSpan.FromSeconds(5));
         checking.Release();
@@ -116,7 +116,7 @@ public class SnapshotAnswerTests
         firstShard.Task("check", context => throw context.Fail("bad data"));
         firstGraph.Task("export", _ => Task.CompletedTask);
         firstGraph.Task("publish", _ => Task.CompletedTask);
-        var first = await Runner.RunAsync(firstGraph.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(firstGraph.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
 
         var builder = new GraphBuilder();
         var shard = builder.Group("shard-1");
@@ -129,24 +129,13 @@ public class SnapshotAnswerTests
 
         var second = await Runner.RunAsync(
             builder.Build(),
-            new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id), Reporters = [reporter] });
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id), Reporters = [reporter] });
 
         reporter.Snapshots[0].EarlierSuccesses.Select(task => task.Path).ShouldBe([load.Path, export.Path, publish.Path]);
         second.Snapshot.EarlierSuccesses.Select(task => task.Path).ShouldBe([load.Path, export.Path, publish.Path]);
         second.Snapshot.EarlierSuccesses[0].ShouldBeSameAs(second.Snapshot[load.Path]);
         second.Snapshot.EarlierSuccesses.ShouldNotContain(second.Snapshot[check.Path]);
         second.Snapshot.EarlierSuccesses.ShouldNotContain(second.Snapshot[fresh.Path]);
-    }
-
-    [Test]
-    public async Task A_run_with_no_journal_has_no_earlier_successes()
-    {
-        var builder = new GraphBuilder();
-        builder.Task("load", _ => Task.CompletedTask);
-
-        var result = await Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None });
-
-        result.Snapshot.EarlierSuccesses.ShouldBeEmpty();
     }
 
     [Test]
@@ -221,5 +210,87 @@ public class SnapshotAnswerTests
         var waits = reporter.Events.OfType<WaitingChanged>().ToList();
         waits.Where(wait => wait.Path == broken.Path).Select(wait => wait.Text).ShouldBe(["job 2 queued behind job 1", "job 2 queued behind job 1"]);
         waits.Where(wait => wait.Path == blank.Path).Select(wait => wait.Text).ShouldBe([null, null]);
+    }
+
+    [Test]
+    public void What_a_later_run_has_left_counts_every_task_not_succeeded_on_a_journal_and_none_with_no_journal()
+    {
+        using var temporary = new TemporaryDirectory();
+        var onAJournal = LeftForALaterRun(QuickJournal.New(temporary.Path));
+        var withNoJournal = LeftForALaterRun(Journal.None);
+
+        onAJournal.ShouldBe((MidRun: 3, AtTheEnd: 2, Unsucceeded: 2));
+        withNoJournal.ShouldBe((MidRun: 0, AtTheEnd: 0, Unsucceeded: 2));
+    }
+
+    [Test]
+    public void The_earlier_successes_carry_every_warning_of_the_run_they_succeeded_in_those_kept_and_those_only_counted()
+    {
+        using var temporary = new TemporaryDirectory();
+        var first = ScriptedRun.Start(WarningGraph(_ => throw new InvalidOperationException("bad data")), new RunOptions { Journal = QuickJournal.New(temporary.Path) })
+            .Finish(TimeSpan.Zero);
+        var withNoJournal = ScriptedRun.Start(WarningGraph(ChecksTwice), new RunOptions { Journal = Journal.None }).Finish(TimeSpan.Zero);
+
+        var continued = ScriptedRun.Start(
+            WarningGraph(ChecksTwice),
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) }).Finish(TimeSpan.Zero);
+
+        first.Snapshot.EarlierSuccessesWarningCount.ShouldBe(0);
+        withNoJournal.Snapshot.EarlierSuccessesWarningCount.ShouldBe(0);
+        continued.Snapshot.EarlierSuccessesWithWarnings.Sum(task => task.Warnings.Count).ShouldBe(101);
+        continued.Snapshot.EarlierSuccessesWarningCount.ShouldBe(103);
+        continued.Snapshot.WarningCount.ShouldBe(104);
+    }
+
+    /// <summary>
+    /// One run of a task that succeeds, one that fails and one it blocks, with a journal or none: how many tasks a later run has
+    /// left while the first is still running, and at the end, beside how many have not succeeded at the end.
+    /// </summary>
+    private static (int MidRun, int AtTheEnd, int Unsucceeded) LeftForALaterRun(Journal journal)
+    {
+        var load = new PausedBody();
+        var builder = new GraphBuilder();
+        builder.Task("load", load.Body);
+        var check = builder.Task("check", _ => throw new InvalidOperationException("bad data"));
+        builder.Task("publish", _ => Task.CompletedTask).Requires(check);
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = journal });
+        run.Pump();
+        var midRun = run.Run.Current.LeftForALaterRun;
+
+        load.Release();
+        var result = run.Finish(TimeSpan.Zero);
+
+        return (midRun, result.Snapshot.LeftForALaterRun, result.Snapshot.Counts.Unsucceeded);
+    }
+
+    /// <summary>
+    /// A task that adds 102 warnings, 100 of them kept, and one that adds one, both succeeding, beside a task with the body
+    /// <paramref name="check"/>.
+    /// </summary>
+    private static Graph WarningGraph(TaskBody check)
+    {
+        var builder = new GraphBuilder();
+        builder.Task("noisy", context =>
+        {
+            for (var entity = 1; entity <= 102; entity++)
+            {
+                context.AddWarning($"entity {entity} has no region");
+            }
+
+            return Task.CompletedTask;
+        });
+        builder.Task("quiet", context =>
+        {
+            context.AddWarning("entity 3 has a bad date");
+            return Task.CompletedTask;
+        });
+        builder.Task("check", check);
+        return builder.Build();
+    }
+
+    private static Task ChecksTwice(TaskContext context)
+    {
+        context.AddWarning("entity 9 was checked twice");
+        return Task.CompletedTask;
     }
 }

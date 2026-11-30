@@ -1,0 +1,5 @@
+{"entry":"header","version":1,"id":"20261129T120000Z-c46e73","created":"2026-11-29T12:00:00+00:00","description":"load and transform"}
+{"entry":"runStarted","time":"2026-11-29T12:00:00+00:00","user":"operator","machine":"build-host","cap":16,"limits":{},"pathsNotInGraph":0,"pathsNotInGraphUnsucceeded":0}
+{"entry":"taskStarted","path":"load","time":"2026-11-29T12:00:00+00:00"}
+{"entry":"taskSettled","path":"load","time":"2026-11-29T12:00:01+00:00","status":"Succeeded","detail":["batch-1","batch-2"],"detailOmitted":0,"warnings":[],"warningsOmitted":0,"message":"loaded 2 batches"}
+{"entry":"taskStarted","path":"transform","time":"2026-11-29T12:00:01+00:00"}

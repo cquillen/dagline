@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using static System.FormattableString;
 
@@ -39,7 +40,7 @@ internal static class PlainTextLines
         WaitingChanged { Waiting: true } began => [At(runEvent.At, Began(began))],
         WaitingChanged ended => [At(runEvent.At, $"waited {ended.Path} for {DurationText.Of(ended.At - ended.Since)}")],
         DrainRequested => [At(runEvent.At, $"drain requested: letting {CountsText.Tasks(Running(snapshot), "running")} finish")],
-        StopRequested requested => [At(runEvent.At, Requested(requested, Running(snapshot)))],
+        StopRequested => [At(runEvent.At, Requested(snapshot.Stop!, Running(snapshot)))],
         GraceEnded =>
         [
             At(runEvent.At, $"grace period over: letting go of {CountsText.Tasks(Running(snapshot))} still running"),
@@ -51,7 +52,8 @@ internal static class PlainTextLines
                 $"group {settled.Path} {NameText.Of(settled.Status)}: {CountsText.PerStatus(settled.Counts)}"),
         ],
         RunEnded ended => [At(runEvent.At, Ended(ended, ended.At - snapshot.Started)), .. Summary(ended, snapshot)],
-        _ => [],
+        TaskStatusChanged { To: NodeStatus.Ready or NodeStatus.Blocked } => [],
+        _ => throw new UnreachableException(),
     };
 
     /// <summary>The one line for a streak of consecutive blocked events with one cause.</summary>
@@ -115,26 +117,26 @@ internal static class PlainTextLines
     /// </summary>
     private static IEnumerable<string> NotRecorded(RunEnded ended)
         => ended.JournalError is null ? []
-            : ended.Outcome is RunOutcome.Unrecorded ? ["unrecorded: the journal is missing some of what this run did"]
-            : ["the run's end is not recorded: the journal lists this run as died"];
+            : ended.JournalListsTheRunAsDied ? ["the run's end is not recorded: the journal lists this run as died"]
+            : ["unrecorded: the journal is missing some of what this run did"];
 
     private static string Began(WaitingChanged began)
         => began.Text is { } text
             ? $"waiting {began.Path}: {text}"
             : $"waiting {began.Path}";
 
-    private static string Requested(StopRequested requested, int running)
+    private static string Requested(StopState stop, int running)
     {
-        var heading = requested.By switch
+        var heading = stop.Reason switch
         {
-            StopRequester.App => "stop requested",
-            StopRequester.Dagline => $"stop requested by Dagline, {_journalWriteFailed}",
-            _ => throw new ArgumentOutOfRangeException(nameof(requested), requested.By, null),
+            StopReason.AppAsked => "stop requested",
+            StopReason.JournalWriteFailed => $"stop requested by Dagline, {_journalWriteFailed}",
+            _ => throw new UnreachableException(),
         };
 
-        return GracePeriodRules.IsUnlimited(requested.GracePeriod)
+        return GracePeriodRules.IsUnlimited(stop.GracePeriod)
             ? $"{heading}: waiting for {CountsText.Tasks(running, "running")}"
-            : $"{heading}: waiting up to {DurationText.Of(requested.GracePeriod)} for {CountsText.Tasks(running, "running")}";
+            : $"{heading}: waiting up to {DurationText.Of(stop.GracePeriod)} for {CountsText.Tasks(running, "running")}";
     }
 
     private static string Settled(NodeSnapshot task)
@@ -156,6 +158,7 @@ internal static class PlainTextLines
             Counts(snapshot),
             .. Section("failed", snapshot.Failed, task => Entry(task, snapshot.TryGetBlocked(task.Path, out var blocked) ? blocked : null)),
             .. Section("cancelled", snapshot.Cancelled, task => Entry(task, blocked: null)),
+            .. Section("not reached", snapshot.NeverReached, task => [$"  {task.Path}"]),
             .. Warnings(snapshot),
             .. LeftForALaterRun(snapshot),
             .. Section("set aside", snapshot.SetAside, path => [$"  {path}"]),
@@ -175,8 +178,8 @@ internal static class PlainTextLines
     /// </summary>
     private static IEnumerable<string> LeftForALaterRun(Snapshot snapshot)
     {
-        var left = snapshot.Counts.Unsucceeded;
-        return snapshot.Journal is null || left == 0 ? [] : [$"left for a later run: {CountsText.Tasks(left)}"];
+        var left = snapshot.LeftForALaterRun;
+        return left == 0 ? [] : [$"left for a later run: {CountsText.Tasks(left)}"];
     }
 
     /// <summary>
@@ -261,7 +264,7 @@ internal static class PlainTextLines
                 :
                 [
                     Invariant(
-                        $"  from earlier runs, not listed again: {earlier.Sum(task => task.WarningCount)} on {CountsText.Tasks(earlier.Count)}"),
+                        $"  from earlier runs, not listed again: {snapshot.EarlierSuccessesWarningCount} on {CountsText.Tasks(earlier.Count)}"),
                 ],
         ];
     }

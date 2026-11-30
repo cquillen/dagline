@@ -8,14 +8,10 @@ public class HeaderTests
     public async Task The_header_shows_no_journal_the_counts_apart_and_the_max_running_tasks_with_the_held_tasks()
     {
         var a = new PausedBody();
-        var b = new PausedBody();
+        var b = new WaitingBody("job 7");
         var builder = new GraphBuilder();
         var first = builder.Task("a", a.Body);
-        builder.Task("b", async context =>
-        {
-            using var wait = context.BeginWaiting("job 7");
-            await b.Body(context);
-        });
+        builder.Task("b", b.Body);
         builder.Task("c", _ => Task.CompletedTask).Requires(first);
         builder.Task("d", _ => Task.CompletedTask);
         var options = new RunOptions { Journal = Journal.None, MaxRunningTasks = 2 };
@@ -92,7 +88,7 @@ public class HeaderTests
         var a = new PausedBody();
         var builder = new GraphBuilder();
         builder.Task("a", a.Body);
-        var options = new RunOptions { Journal = Journal.New(temporary.Path, "all shards") };
+        var options = new RunOptions { Journal = QuickJournal.New(temporary.Path, "all shards") };
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24, options);
         await a.Started;
@@ -111,13 +107,13 @@ public class HeaderTests
         var first = new GraphBuilder();
         first.Task("a", _ => Task.CompletedTask);
         first.Task("b", _ => throw new InvalidOperationException("not yet"));
-        var earlier = await Runner.RunAsync(first.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
+        var earlier = await Runner.RunAsync(first.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var id = earlier.Snapshot.Journal!.Id;
         var b = new PausedBody();
         var second = new GraphBuilder();
         second.Task("a", _ => Task.CompletedTask);
         second.Task("b", b.Body);
-        var options = new RunOptions { Journal = Journal.Continue(temporary.Path, id) };
+        var options = new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) };
 
         await using var display = await DisplayRun.StartAsync(second.Build(), 80, 24, options);
         await b.Started;
@@ -152,5 +148,52 @@ public class HeaderTests
 
         seconds.ShouldEndWith("  0%  elapsed 45s");
         minutes.ShouldEndWith("  0%  elapsed 20m 45s");
+    }
+
+    [Test]
+    public async Task Once_a_drain_is_applied_the_header_no_longer_calls_the_ready_tasks_held_but_still_counts_them()
+    {
+        var a = new PausedBody();
+        var builder = new GraphBuilder();
+        builder.Task("a", a.Body);
+        builder.Task("b", _ => Task.CompletedTask);
+        builder.Task("c", _ => Task.CompletedTask);
+        var options = new RunOptions { Journal = Journal.None, MaxRunningTasks = 1 };
+
+        await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24, options);
+        await a.Started;
+        var before = display.NextFrame();
+        display.Drain();
+        display.Handled("drain requested");
+        var draining = display.NextFrame();
+        a.Release();
+        display.Finish();
+
+        before[2].ShouldBe("● 1  ○ 2                                                 cap 1/1 · 2 ready, held");
+        draining[2].ShouldBe("● 1  ○ 2                                                                 cap 1/1");
+    }
+
+    [Test]
+    public async Task Once_a_stop_is_applied_the_header_no_longer_calls_the_ready_tasks_held_but_still_counts_them()
+    {
+        var a = new PausedBody();
+        using var stop = new CancellationTokenSource();
+        var builder = new GraphBuilder();
+        builder.Task("a", a.Body);
+        builder.Task("b", _ => Task.CompletedTask);
+        builder.Task("c", _ => Task.CompletedTask);
+        var options = new RunOptions { Journal = Journal.None, MaxRunningTasks = 1 };
+
+        await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24, options, stop: stop.Token);
+        await a.Started;
+        var before = display.NextFrame();
+        await stop.CancelAsync();
+        display.Handled("stop requested");
+        var stopping = display.NextFrame();
+        a.Release();
+        display.Finish();
+
+        before[2].ShouldBe("● 1  ○ 2                                                 cap 1/1 · 2 ready, held");
+        stopping[2].ShouldBe("● 1  ○ 2                                                                 cap 1/1");
     }
 }

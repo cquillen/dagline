@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 
 namespace Dagline;
@@ -36,10 +37,8 @@ internal sealed class RunLoop
     private readonly StepCore _core;
     private readonly HostedDelivery _delivery;
     private readonly LoopTaskRun _taskRun;
-    private readonly TaskCheckpoints _checkpoints;
     private readonly CancellationTokenSource _tasksTokenSource = new();
     private readonly TaskCompletionSource<RunResult> _result;
-    private readonly TimeSpan _gracePeriod;
     private readonly TimeSpan _reporterWait;
 
     private Exception? _journalError;
@@ -64,7 +63,6 @@ internal sealed class RunLoop
     {
         _host = host;
         _clock = settings.TimeProvider;
-        _gracePeriod = settings.GracePeriod;
         _reporterWait = settings.ReporterWait;
         _journal = journal;
         Inbox = new Inbox(host);
@@ -73,8 +71,7 @@ internal sealed class RunLoop
         var samples = new TaskSamples(graph);
         Source = new CurrentSnapshot(samples);
         _core = new StepCore(graph, settings, journal?.Fold, Source, samples);
-        _checkpoints = new TaskCheckpoints(graph, _core.CheckpointOf);
-        _taskRun = new LoopTaskRun(Inbox, samples, graph, Source, _checkpoints);
+        _taskRun = new LoopTaskRun(Inbox, samples, graph, Source, _core.Checkpoints);
 
         // Before the loop's first turn, on the starting thread: nothing else can read or change the core yet.
         Source.Publish(_core.TakeSnapshot(), _core.Sampled);
@@ -206,7 +203,7 @@ internal sealed class RunLoop
                     _host.Signal(_tasksTokenSource);
                     break;
                 case EffectKind.StartGracePeriod:
-                    StartGracePeriod();
+                    StartGracePeriod(effect.GracePeriod);
                     break;
                 case EffectKind.EndRun:
                     End(effect.JournalError);
@@ -215,8 +212,10 @@ internal sealed class RunLoop
                     _currentIsOutOfDate = true;
                     break;
                 case EffectKind.AnswerSave:
-                    AnswerSave(effect.Task!, effect.Save!, effect.Refusal, effect.JournalError);
+                    AnswerSave(effect.Save!, effect.Refusal);
                     break;
+                default:
+                    throw new UnreachableException($"The loop does not carry out the effect {effect.Kind}.");
             }
         }
 
@@ -224,11 +223,10 @@ internal sealed class RunLoop
     }
 
     /// <summary>
-    /// Answers a save: a made save's text is what the task's checkpoint reads back from before the answer resumes the task, and the
-    /// answer resumes it as the host says, never inline on the loop in an app. A save the journal could not take is refused with a
-    /// <see cref="JournalWriteException"/> holding the current snapshot, as of the events published before it.
+    /// Answers a save as the core decided it: refused with the refusal the core built, or made, its text already written by the core
+    /// where the task's checkpoint reads back from. The answer resumes the task as the host says, never inline on the loop in an app.
     /// </summary>
-    private void AnswerSave(BuiltTask task, CheckpointSave save, Exception? refusal, Exception? notWritten)
+    private static void AnswerSave(CheckpointSave save, Exception? refusal)
     {
         if (refusal is not null)
         {
@@ -236,13 +234,6 @@ internal sealed class RunLoop
             return;
         }
 
-        if (notWritten is not null)
-        {
-            save.Refuse(new JournalWriteException(notWritten, Source.Current));
-            return;
-        }
-
-        _checkpoints.Saved(task, save.Text);
         save.Made();
     }
 
@@ -311,27 +302,28 @@ internal sealed class RunLoop
     /// </summary>
     private async Task RunBodyAsync(BuiltTask task, TaskContext context)
     {
-        TaskOutcome outcome;
+        BodyEnding ended;
         try
         {
             // On the context the host started the body on, so that the end of a body under a host a test pumps comes back to the
             // pump, however the body's own awaits resumed. In an app a body starts on the thread pool, with no context to keep.
             await task.Body(context).ConfigureAwait(true);
-            outcome = TaskOutcome.Succeeded;
+            ended = BodyEnding.Succeeded;
         }
         catch (Exception escaped)
         {
-            outcome = TaskOutcome.UnexpectedFailure(escaped);
+            ended = BodyEnding.UnexpectedFailure(escaped);
         }
 
-        Inbox.Post(Input.BodyEnded(task, outcome));
+        Inbox.Post(Input.BodyEnded(task, ended));
     }
 
     /// <summary>
-    /// Starts the grace period's timer on the run's clock; its running out is an input. A clock that refuses the timer ends the grace
-    /// period at once, as the input that follows, so the stop is still published before the grace end.
+    /// Starts the grace period's timer on the run's clock, for <paramref name="gracePeriod"/>, the length the core's effect carries:
+    /// the loop holds no grace period of its own. Its running out is an input. A clock that refuses the timer ends the grace period at
+    /// once, as the input that follows, so the stop is still published before the grace end.
     /// </summary>
-    private void StartGracePeriod() => _gracePeriodTimer = StartTimer(_gracePeriod, Input.GracePeriodOver);
+    private void StartGracePeriod(TimeSpan gracePeriod) => _gracePeriodTimer = StartTimer(gracePeriod, Input.GracePeriodOver);
 
     /// <summary>
     /// Starts a timer on the run's clock that posts <paramref name="over"/> once <paramref name="delay"/> has passed, and gives it;

@@ -43,11 +43,12 @@ var run = Runner.Start(graph, new RunOptions
     Reporters = [SpectreReporter.Create()],
 });
 
-// The first Ctrl+C drains the run: nothing new starts and the running tasks finish. A second Ctrl+C, or a SIGTERM, stops it:
-// the running tasks are told to end, and the run waits for them for its grace period.
+// A Ctrl+C drains the run: nothing new starts and the running tasks finish. A Ctrl+C once it is draining, whoever asked for the
+// drain, or a SIGTERM, stops it: the running tasks are told to end, and the run waits for them for its grace period.
 using var console = ConsoleStop.Hook(run);
 
 var result = await run.Result;
 
-// The process exits with 0 when every task succeeded, 1 when one did not, and 2 when the run was drained or stopped.
+// The process exits with 0 when every task succeeded, 1 when one did not, 2 when the run was drained or stopped, and 3 when a
+// journal write failed, so the journal is missing some of the run.
 return result.Outcome.ToExitCode();

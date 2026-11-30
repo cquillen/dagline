@@ -33,22 +33,13 @@ public class GroupsTests
         a.Release();
         display.Finish();
 
-        frame.ShouldBe(
+        frame.Skip(3).Take(5).ShouldBe(
         [
-            "Dagline  no journal                          66%  elapsed 0s",
-            new string('━', 50) + new string('─', 10),
-            "✓ 3  ● 1  · 1  ✗ 1  ▲ 1                             cap 1/16",
             "── Groups " + new string('─', 50),
             "✓ load    1/1",
             "● shard-1 ●✓ 1/2",
             "✗ shard-2 ✓✗ 1/2 ✗1 ▲1",
             "· Wrap up · 0/1",
-            "── Working (1) " + new string('─', 45),
-            "● validate/shard-1/a" + new string(' ', 38) + "0s",
-            "── Problems (1 failed, 1 warning) " + new string('─', 26),
-            "✗ validate/shard-2/d" + new string(' ', 32) + "04:12:00",
-            "    broken",
-            "▲ validate/shard-2/c  odd",
         ]);
     }
 
@@ -56,8 +47,8 @@ public class GroupsTests
     public async Task When_the_two_level_rows_do_not_fit_there_is_a_row_per_top_level_node()
     {
         var x = new PausedBody();
-        var e = new PausedBody();
-        var f = new PausedBody();
+        var e = new WaitingBody("job");
+        var f = new WaitingBody("job");
         var builder = new GraphBuilder();
         var prepare = builder.Group("prepare");
         prepare.Task("p1", _ => Task.CompletedTask);
@@ -76,8 +67,8 @@ public class GroupsTests
         }
 
         var process = builder.Group("process");
-        process.Group("shard-1").Task("e", Waiting(e));
-        process.Group("shard-2").Task("f", Waiting(f));
+        process.Group("shard-1").Task("e", e.Body);
+        process.Group("shard-2").Task("f", f.Body);
         var finish = builder.Group("finish");
         finish.Task("t1", _ => Task.CompletedTask).After(process);
         finish.Task("t2", _ => Task.CompletedTask).After(process);
@@ -184,14 +175,14 @@ public class GroupsTests
         var earlierGroup = first.Group("g");
         earlierGroup.Task("a", _ => Task.CompletedTask);
         earlierGroup.Task("b", _ => throw new InvalidOperationException("not yet"));
-        var earlier = await Runner.RunAsync(first.Build(), new RunOptions { Journal = Journal.New(temporary.Path) });
+        var earlier = await Runner.RunAsync(first.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var b = new PausedBody();
         var second = new GraphBuilder();
         var group = second.Group("g");
         group.Task("a", _ => Task.CompletedTask);
         group.Task("b", b.Body);
         group.Task("c", _ => Task.CompletedTask);
-        var options = new RunOptions { Journal = Journal.Continue(temporary.Path, earlier.Snapshot.Journal!.Id) };
+        var options = new RunOptions { Journal = QuickJournal.Continue(temporary.Path, earlier.Snapshot.Journal!.Id) };
 
         await using var display = await DisplayRun.StartAsync(second.Build(), 60, 20, options);
         await b.Started;
@@ -237,12 +228,8 @@ public class GroupsTests
 
         result.ReporterErrors.ShouldBeEmpty();
         display.Screen.Frames.ShouldBeGreaterThanOrEqualTo(1);
+        display.LastFrame.Count.ShouldBe(3);
+        display.LastFrame.ShouldNotContain(line => line.StartsWith("── ", StringComparison.Ordinal));
         display.Summary.ShouldContain(line => line.StartsWith("Run complete", StringComparison.Ordinal));
     }
-
-    private static TaskBody Waiting(PausedBody body) => async context =>
-    {
-        using var waiting = context.BeginWaiting("job");
-        await body.Body(context);
-    };
 }

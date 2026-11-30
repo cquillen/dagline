@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
@@ -5,10 +6,9 @@ namespace Dagline.Tests;
 public class FailureSummaryTests
 {
     [Test]
-    public async Task Failed_lists_the_failed_tasks_in_declaration_order_whatever_order_they_failed_in()
+    public void Failed_lists_the_failed_tasks_in_declaration_order_whatever_order_they_failed_in()
     {
         var load = new PausedBody();
-        var verifySettled = new PausedBody();
         var builder = new GraphBuilder();
         var shard = builder.Group("shard-1");
         var loadTask = shard.Task("load", async context =>
@@ -19,16 +19,13 @@ public class FailureSummaryTests
         var verify = builder.Task("verify", _ => throw new InvalidOperationException("entity 3 has a bad date"));
         builder.Task("publish", _ => Task.CompletedTask).Requires(verify);
         builder.Task("count", _ => Task.CompletedTask);
-        builder.Task("verify-settled", verifySettled.Body).After(verify);
         var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        var source = await reporter.Source;
-        await verifySettled.Started;
-        var oneFailure = source.Current;
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        run.Pump();
+        var oneFailure = run.Run.Current;
         load.Release();
-        verifySettled.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.Zero);
 
         reporter.Snapshots[0].Failed.ShouldBeEmpty();
         oneFailure.Failed.Select(task => task.Path).ShouldBe([verify.Path]);
@@ -39,10 +36,9 @@ public class FailureSummaryTests
     }
 
     [Test]
-    public async Task Blocked_gives_one_entry_for_each_failed_task_that_blocked_anything_with_its_tasks_and_its_roots()
+    public void Blocked_gives_one_entry_for_each_failed_task_that_blocked_anything_with_its_tasks_and_its_roots()
     {
         var load = new PausedBody();
-        var verifySettled = new PausedBody();
         var builder = new GraphBuilder();
         var loadTask = builder.Task("load", async context =>
         {
@@ -64,16 +60,13 @@ public class FailureSummaryTests
         partSubgroup.Task("process", _ => Task.CompletedTask);
         var check = partSubgroup.Task("check", _ => Task.CompletedTask).Requires(verify);
         var publish = builder.Task("publish", _ => Task.CompletedTask).Requires(wholeGroup);
-        builder.Task("verify-settled", verifySettled.Body).After(verify);
         var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        var source = await reporter.Source;
-        await verifySettled.Started;
-        var oneCascade = source.Current;
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        run.Pump();
+        var oneCascade = run.Run.Current;
         load.Release();
-        verifySettled.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.Zero);
 
         reporter.Snapshots[0].Blocked.ShouldBeEmpty();
         oneCascade.Blocked.Select(blocked => blocked.Cause).ShouldBe([verify.Path]);

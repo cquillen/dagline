@@ -34,7 +34,7 @@ _Avoid_: Slug, label
 
 **Dependency**:
 A directed link from a dependent node to an upstream node. It orders work and carries no data.
-_Avoid_: Edge, link, input
+_Avoid_: Edge, link, data input
 
 **Requires**:
 The kind of dependency that is met when the upstream has succeeded.
@@ -101,8 +101,12 @@ The status of a task that will not run in this run because a node it requires fa
 _Avoid_: Skipped, cancelled
 
 **Cancelled**:
-The status of a task that was running when the run was stopped and either ended because of it or was left behind when the run stopped waiting for it.
+The status of a task that was running when the run was stopped and either ended because of it or was let go at the grace end. A task let go of has the message "still running when the grace period ended" in place of any message it set.
 _Avoid_: Stopped, aborted, interrupted
+
+**Never reached**:
+Said of a task still pending or ready when a drained or stopped run ended. It is not settled, and a later run continuing the same journal has it left to do.
+_Avoid_: Skipped, not run, unreached
 
 **Roll-up**:
 A group's status, counts, waiting and warnings, derived from the tasks beneath it; and the run's, derived from all its tasks.
@@ -126,6 +130,10 @@ _Avoid_: Validation error, soft failure, expected failure
 A failure the task did not declare: its code broke.
 _Avoid_: Crash, fault, exception
 
+**Kept**:
+Said of the first 100 warnings, and separately the first 100 detail lines, of a task, which its outcome holds. The rest are counted and not kept.
+_Avoid_: Retained, stored, buffered
+
 ### Runs
 
 **Run**:
@@ -135,6 +143,14 @@ _Avoid_: Execution, session, job
 **Step**:
 Everything a run does in response to one thing happening: a start, a settle, a stop, a report. Its events share one time and come in a fixed order, causes before effects.
 _Avoid_: Tick, cycle, batch
+
+**Input**:
+One thing the run's loop applies in one step: a task's kept report, a body's end, a checkpoint save, a drain, a stop or the end of the grace period, each posted to the run's inbox, or the result of a journal write, which the loop applies next without posting it.
+_Avoid_: Message, command, request
+
+**Effect**:
+One thing a step asks the run's loop to carry out, in order: record journal entries, publish an event, start a body, signal the tasks, start the grace period, answer a checkpoint save, close the journal, mark the current snapshot out of date, end the run.
+_Avoid_: Action, side effect, command
 
 **Drain**:
 A request, usually from the operator, that the run start nothing new and let its running tasks finish as they would. The running tasks are not told, and the run waits for them however long they take.
@@ -151,6 +167,10 @@ _Avoid_: Timeout, drain time
 **Grace end**:
 The end of the wait after a stop while tasks are still running, because the grace period ran out. The run lets go of the tasks still running.
 _Avoid_: Stopped waiting, timeout
+
+**Let go**:
+What the run does with a task still running at the grace end: it records the task as cancelled and ignores whatever the task does next, except that a checkpoint save throws. The run may return while the task's body is still executing.
+_Avoid_: Abandon, release. Use **Dropped** for reporters.
 
 **Run outcome**:
 How a run ended: complete, incomplete, stopped or unrecorded.
@@ -176,6 +196,10 @@ _Avoid_: Failed, errored, faulted
 What a running task reports about how far it has got: a line of text, a count, or both. Progress is live only and is never carried into a later run.
 _Avoid_: Sub-step, percent
 
+**Sample**:
+A running task's latest progress, and its counts of warnings and detail lines beyond those kept, which the task overwrites in a place of its own and whoever builds a snapshot reads. Only its latest value matters.
+_Avoid_: Cache, buffer, poll
+
 **Waiting**:
 Said of a running task that has told Dagline it is idle until an external system changes. Waiting is not a status: the task is running, and only a reporter treats it differently.
 _Avoid_: Polling, sleeping, suspended, paused
@@ -193,7 +217,7 @@ A run that a test drives on its own thread: nothing of it happens until the test
 _Avoid_: Manual run, fake run, simulated run
 
 **Checkpoint**:
-A small piece of text a running task saves so that a later run continuing the same journal can carry on from it instead of starting over. Dagline keeps it until the task succeeds.
+A small piece of text a running task saves so that a later run continuing the same journal can carry on from it instead of starting over. Dagline holds on to it until the task succeeds.
 _Avoid_: Saved state, bookmark, handle, resume token
 
 ### Reporters
@@ -233,16 +257,24 @@ The durable record of a first run and every run that continues it. A run starts 
 _Avoid_: State file, run record, session, log
 
 **Continue**:
-To start a run on an existing journal, so that its earlier successes are kept and its checkpoints are handed back.
+To start a run on an existing journal, so that its earlier successes are carried over and its checkpoints are handed back.
 _Avoid_: Resume, restart, rerun
 
 **Earlier success**:
-A task's success recorded by an earlier run of the same journal and kept by the run that continues it.
+A task's success recorded by an earlier run of the same journal and carried over by the run that continues it.
 _Avoid_: Skipped, cached
+
+**Set aside**:
+Said of an earlier success that a continuing run does not carry over, because something the task is *after* is not itself an earlier success in that run. The task runs again. A *requires* dependency never sets a success aside.
+_Avoid_: Discarded, invalidated, reset
 
 **Finished**:
 Said of a journal whose latest run was complete.
 _Avoid_: Done, closed, complete
+
+**Died**:
+Said of a journal's latest run when the journal records no end for it and no run holds the journal: its process was killed, its machine went down, or a write to the journal failed. The journal can be continued like any other.
+_Avoid_: Crashed, aborted, killed
 
 **Description**:
 Free text the consumer gives a journal when creating it, so that an operator can tell journals apart. It never changes.

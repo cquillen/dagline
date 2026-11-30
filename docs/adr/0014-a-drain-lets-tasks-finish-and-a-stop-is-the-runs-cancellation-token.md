@@ -16,7 +16,8 @@ Before this, one `StopSignal` carried both stages, told apart by counting reques
 - Cancelling the token never makes `Runner.RunAsync` throw. The run ends and reports as usual, with the outcome stopped, so the app keeps its final snapshot and its reporter errors.
 - A drain is invisible to tasks: no member of the task's context says the run is draining. Reporters learn of it from its own event, which is published before any stop event, and from the snapshot.
 - A drain can hold a run open for as long as a running task takes, hours for a task waiting on an external system. The operator's way out is a stop.
-- `ConsoleStop` hooks a run that exists (ADR 0016): the first Ctrl+C drains it, and a second Ctrl+C or any SIGTERM stops it. SIGTERM skips the drain because a process manager kills the process soon after sending it.
+- `ConsoleStop` hooks a run that exists (ADR 0016): a Ctrl+C drains a run with no drain applied and stops one that is draining, whoever asked for the drain, so after the app's own drain the next Ctrl+C is a stop; a SIGTERM stops it at any time. SIGTERM skips the drain because a process manager kills the process soon after sending it.
+- `ConsoleStop` escalates one step from where the run is. A press drains a run that has no drain applied and stops one that has; SIGTERM always stops.
 - When Dagline stops a run itself, because its journal can no longer be written, that is a stop. A drain or a cancelled token from the app does not shorten its grace period.
 - Cancelling the token after the run has ended does nothing. A reporter still busy at the end of a run is dropped when the reporter wait runs out (ADR 0010), whether or not the run was stopped.
 - The test harness passes a test's token straight through as the run's token, with its grace period still unlimited, so a body that ignores the stop still keeps the call from returning.

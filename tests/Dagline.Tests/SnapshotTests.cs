@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
@@ -27,7 +28,7 @@ public class SnapshotTests
     }
 
     [Test]
-    public async Task A_reporter_can_read_the_run_through_the_snapshot_source_while_tasks_are_running()
+    public void A_reporter_can_read_the_run_through_the_snapshot_source_while_tasks_are_running()
     {
         var prepare = new PausedBody();
         var builder = new GraphBuilder();
@@ -35,12 +36,12 @@ public class SnapshotTests
         builder.Task("publish", _ => Task.CompletedTask).Requires(prepareTask);
         var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        var source = await reporter.Source;
-        await prepare.Started;
-        var midRun = source.Current;
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        run.Pump();
+        var midRun = reporter.Events[0].ShouldBeOfType<RunStarted>().Source.Current;
         prepare.Release();
-        await run;
+        run.Pump();
+        run.Finish(TimeSpan.Zero);
 
         midRun.Nodes.Select(node => node.Status).ShouldBe([NodeStatus.Running, NodeStatus.Pending]);
         midRun.Ended.ShouldBeNull();

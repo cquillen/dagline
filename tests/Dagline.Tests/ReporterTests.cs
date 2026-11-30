@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
@@ -5,26 +7,27 @@ namespace Dagline.Tests;
 public class ReporterTests
 {
     [Test]
-    public async Task A_paused_reporter_does_not_delay_the_run_and_the_run_returns_once_it_has_handled_every_event()
+    public void A_paused_reporter_does_not_delay_the_run_and_the_run_returns_once_it_has_handled_every_event()
     {
         var builder = new GraphBuilder();
         var prepare = builder.Task("prepare", _ => Task.CompletedTask);
         builder.Task("publish", _ => Task.CompletedTask).Requires(prepare);
-        var paused = new PausedReporter();
+        var paused = RecordingReporter.HeldAt("run started", honoursToken: true);
         var watching = new RecordingReporter();
 
-        var run = Runner.RunAsync(
+        var run = ScriptedRun.Start(
             builder.Build(),
             new RunOptions { Journal = Journal.None, Reporters = [paused, watching] });
-        await paused.Paused;
-        await watching.Ended;
+        run.Pump();
+        var watchedWhilePaused = watching.Lines;
         var handedWhilePaused = paused.Lines;
-        var returnedWhilePaused = run.IsCompleted;
+        var returnedWhilePaused = run.Run.Result.IsCompleted;
         paused.Release();
-        var result = await run;
+        run.Pump();
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
-        watching.Lines.ShouldBe(
+        watchedWhilePaused.ShouldBe(
         [
             "run started",
             "prepare: pending -> ready",
@@ -35,6 +38,7 @@ public class ReporterTests
             "publish: running -> succeeded",
             "run ended: complete",
         ]);
+        watching.Lines.ShouldBe(watchedWhilePaused);
         handedWhilePaused.ShouldBe(["run started"]);
         returnedWhilePaused.ShouldBeFalse();
         paused.Lines.ShouldBe(watching.Lines);
@@ -204,21 +208,24 @@ public class ReporterTests
     }
 
     [Test]
-    public async Task The_snapshot_handed_with_an_event_includes_that_event_and_none_after_it_however_far_behind_the_reporter_is()
+    public void The_snapshot_handed_with_an_event_includes_that_event_and_none_after_it_however_far_behind_the_reporter_is()
     {
         var builder = new GraphBuilder();
         var prepare = builder.Task("prepare", _ => Task.CompletedTask);
         builder.Task("publish", _ => Task.CompletedTask).Requires(prepare);
-        var behind = new PausedReporter();
+        var behind = RecordingReporter.HeldAt("run started", honoursToken: true);
         var watching = new RecordingReporter();
 
-        var run = Runner.RunAsync(
+        var run = ScriptedRun.Start(
             builder.Build(),
             new RunOptions { Journal = Journal.None, Reporters = [behind, watching] });
-        await behind.Paused;
-        await watching.Ended;
+        run.Pump();
+        watching.Events[^1].ShouldBeOfType<RunEnded>();
+        behind.Lines.ShouldBe(["run started"]);
+        run.Run.Result.IsCompleted.ShouldBeFalse();
         behind.Release();
-        await run;
+        run.Pump();
+        run.Finish(TimeSpan.Zero);
 
         behind.Lines.Zip(behind.Snapshots, (line, snapshot) => $"{line} | {Describe(snapshot)}").ShouldBe(
         [
@@ -241,25 +248,28 @@ public class ReporterTests
     }
 
     [Test]
-    public async Task The_snapshot_source_may_be_ahead_of_the_events_a_reporter_has_been_handed()
+    public void The_snapshot_source_may_be_ahead_of_the_events_a_reporter_has_been_handed()
     {
         var builder = new GraphBuilder();
         var prepare = builder.Task("prepare", _ => Task.CompletedTask);
         builder.Task("publish", _ => Task.CompletedTask).Requires(prepare);
-        var behind = new PausedReporter();
+        var behind = RecordingReporter.HeldAt("run started", honoursToken: true);
         var watching = new RecordingReporter();
 
-        var run = Runner.RunAsync(
+        var run = ScriptedRun.Start(
             builder.Build(),
             new RunOptions { Journal = Journal.None, Reporters = [behind, watching] });
-        await behind.Paused;
-        await watching.Ended;
+        run.Pump();
+        watching.Events[^1].ShouldBeOfType<RunEnded>();
         var handed = behind.Events;
         var handedWithIt = behind.Snapshots;
         var current = handed[0].ShouldBeOfType<RunStarted>().Source.Current;
+        var returnedWhileBehind = run.Run.Result.IsCompleted;
         behind.Release();
-        var result = await run;
+        run.Pump();
+        var result = run.Finish(TimeSpan.Zero);
 
+        returnedWhileBehind.ShouldBeFalse();
         handed.Count.ShouldBe(1);
         handedWithIt[0].Counts[NodeStatus.Pending].ShouldBe(2);
         handedWithIt[0].Outcome.ShouldBeNull();
@@ -269,39 +279,38 @@ public class ReporterTests
     }
 
     [Test]
-    public async Task The_events_still_queued_for_a_reporter_when_it_is_dropped_are_let_go()
+    public void The_events_still_queued_for_a_reporter_when_it_is_dropped_are_let_go()
     {
-        var builder = new GraphBuilder();
-        var prepare = builder.Task("prepare", _ => Task.CompletedTask);
-        builder.Task("publish", _ => Task.CompletedTask).Requires(prepare);
-        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var behind = new FailingReporter("run started", async () =>
-        {
-            await released.Task;
-            throw new InvalidOperationException("the reporter is broken");
-        });
-        var watching = new WeaklyWatchingReporter();
+        var (behind, watching, result) = RunWithAReporterDroppedWhileBehind();
 
-        var run = Runner.RunAsync(
-            builder.Build(),
-            new RunOptions { Journal = Journal.None, Reporters = [behind, watching] });
-        await watching.Ended;
-        released.SetResult();
-        var result = await run;
-
-        // The thread that handed over the last event may still be leaving that call with the event on its stack,
-        // so one collection can come too early. Events the queue still held would survive every one of them.
-        for (var collection = 0; collection < 100 && watching.StillHeld > 0; collection++)
-        {
-            await Task.Yield();
-            GC.Collect();
-        }
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
 
         behind.Lines.ShouldBe(["run started"]);
         result.ReporterErrors.ShouldHaveSingleItem().Reporter.ShouldBeSameAs(behind);
         watching.Watched.ShouldBe(7);
         watching.StillHeld.ShouldBe(0);
         watching.Source.Current.ShouldBeSameAs(result.Snapshot);
+
+        // Not inlined, so that once it returns no frame of the test holds an event the run handed over.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static (RecordingReporter Behind, WeaklyWatchingReporter Watching, RunResult Result) RunWithAReporterDroppedWhileBehind()
+        {
+            var builder = new GraphBuilder();
+            var prepare = builder.Task("prepare", _ => Task.CompletedTask);
+            builder.Task("publish", _ => Task.CompletedTask).Requires(prepare);
+            var behind = RecordingReporter.HeldAt("run started");
+            var watching = new WeaklyWatchingReporter();
+
+            var run = ScriptedRun.Start(
+                builder.Build(),
+                new RunOptions { Journal = Journal.None, Reporters = [behind, watching] });
+            run.Pump();
+            behind.Throw(new InvalidOperationException("the reporter is broken"));
+            run.Pump();
+            return (behind, watching, run.Finish(TimeSpan.Zero));
+        }
     }
 
     [Test]
@@ -387,10 +396,7 @@ public class ReporterTests
     {
         private readonly Lock _gate = new();
         private readonly List<WeakReference<RunEvent>> _watched = [];
-        private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private ISnapshotSource? _source;
-
-        public Task Ended => _ended.Task;
 
         public ISnapshotSource Source => _source ?? throw new InvalidOperationException("The run has not started.");
 
@@ -428,11 +434,6 @@ public class ReporterTests
             lock (_gate)
             {
                 _watched.Add(new WeakReference<RunEvent>(runEvent));
-            }
-
-            if (runEvent is RunEnded)
-            {
-                _ended.TrySetResult();
             }
 
             return ValueTask.CompletedTask;

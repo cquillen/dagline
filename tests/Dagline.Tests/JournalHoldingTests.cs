@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
@@ -12,20 +13,20 @@ public class JournalHoldingTests
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
         var graph = builder.Build();
-        var holder = new RecordingReporter();
-        var holding = Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path), Reporters = [holder] });
-        await load.Started;
-        var id = (await holder.Source).Current.Journal!.Id;
+        var holding = ScriptedRun.Start(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
+        holding.Pump();
+        var id = holding.Run.Current.Journal!.Id;
         var reporter = new RecordingReporter();
 
         var thrown = await Should.ThrowAsync<JournalInUseException>(() => Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.Continue(temporary.Path, id), Reporters = [reporter] }));
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id), Reporters = [reporter] }));
 
         reporter.Events.ShouldBeEmpty();
         (thrown.Id, thrown.Directory).ShouldBe((id, temporary.Path));
         load.Release();
-        await holding;
+        holding.Pump();
+        holding.Finish(TimeSpan.Zero);
     }
 
     [Test]
@@ -36,17 +37,17 @@ public class JournalHoldingTests
         var builder = new GraphBuilder();
         builder.Task("load", load.Body);
         var graph = builder.Build();
-        var holder = new RecordingReporter();
-        var holding = Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path), Reporters = [holder] });
-        await load.Started;
-        var id = (await holder.Source).Current.Journal!.Id;
+        var holding = ScriptedRun.Start(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
+        holding.Pump();
+        var id = holding.Run.Current.Journal!.Id;
 
         await Should.ThrowAsync<RunConfigurationException>(() => Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.Continue(temporary.Path, id), MaxRunningTasks = 0 }));
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id), MaxRunningTasks = 0 }));
 
         load.Release();
-        await holding;
+        holding.Pump();
+        holding.Finish(TimeSpan.Zero);
     }
 
     [Test]
@@ -69,11 +70,11 @@ public class JournalHoldingTests
             await stop.CancelAsync();
         }
 
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) }, cancellationToken: stop.Token);
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) }, cancellationToken: stop.Token);
         first.Outcome.ShouldBe(outcome);
         var id = first.Snapshot.Journal!.Id;
 
-        var second = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.Continue(temporary.Path, id) });
+        var second = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) });
         second.Snapshot.Journal!.Run.ShouldBe(2);
         await Journals.DeleteAsync(temporary.Path, id);
     }
@@ -85,11 +86,11 @@ public class JournalHoldingTests
         var builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
         var graph = builder.Build();
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var id = first.Snapshot.Journal!.Id;
         File.Exists(temporary.Combine($"{id}.lock")).ShouldBeTrue();
 
-        await Runner.RunAsync(graph, new RunOptions { Journal = Journal.Continue(temporary.Path, id) });
+        await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) });
         var listed = await Journals.ListAsync(temporary.Path);
         await Journals.DeleteAsync(temporary.Path, id);
 
@@ -109,7 +110,7 @@ public class JournalHoldingTests
 
         var thrown = await Should.ThrowAsync<JournalAccessException>(() => Runner.RunAsync(
             builder.Build(),
-            new RunOptions { Journal = Journal.New(notADirectory), Reporters = [reporter] }));
+            new RunOptions { Journal = QuickJournal.New(notADirectory), Reporters = [reporter] }));
 
         reporter.Events.ShouldBeEmpty();
         thrown.Directory.ShouldBe(notADirectory);
@@ -124,14 +125,14 @@ public class JournalHoldingTests
         var builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
         var graph = builder.Build();
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var id = first.Snapshot.Journal!.Id;
         File.Delete(temporary.Combine($"{id}.lock"));
         Directory.CreateDirectory(temporary.Combine($"{id}.lock"));
 
         var thrown = await Should.ThrowAsync<JournalAccessException>(() => Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.Continue(temporary.Path, id) }));
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) }));
 
         (thrown.Id, thrown.Directory).ShouldBe((id, temporary.Path));
         thrown.Message.ShouldStartWith($"The lock file '{temporary.Combine($"{id}.lock")}' of the journal '{id}' cannot be opened or created: ");
@@ -144,7 +145,7 @@ public class JournalHoldingTests
         var builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
         var graph = builder.Build();
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var id = first.Snapshot.Journal!.Id;
         var file = temporary.Combine($"{id}.journal");
         await File.WriteAllTextAsync(file, (await File.ReadAllTextAsync(file)).Replace("\"version\":1", "\"version\":2", StringComparison.Ordinal));
@@ -152,7 +153,7 @@ public class JournalHoldingTests
 
         var thrown = await Should.ThrowAsync<JournalFormatException>(() => Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.Continue(temporary.Path, id), Reporters = [reporter] }));
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id), Reporters = [reporter] }));
 
         thrown.Version.ShouldBe(2);
         reporter.Events.ShouldBeEmpty();
@@ -170,7 +171,7 @@ public class JournalHoldingTests
 
         var thrown = await Should.ThrowAsync<JournalFormatException>(() => Runner.RunAsync(
             builder.Build(),
-            new RunOptions { Journal = Journal.Continue(temporary.Path, id), Reporters = [reporter] }));
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id), Reporters = [reporter] }));
 
         thrown.Version.ShouldBeNull();
         reporter.Events.ShouldBeEmpty();
@@ -183,7 +184,7 @@ public class JournalHoldingTests
         var builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
         var graph = builder.Build();
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var id = first.Snapshot.Journal!.Id;
         var file = temporary.Combine($"{id}.journal");
         var lines = (await File.ReadAllTextAsync(file)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
@@ -192,7 +193,30 @@ public class JournalHoldingTests
 
         var thrown = await Should.ThrowAsync<JournalFormatException>(() => Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.Continue(temporary.Path, id) }));
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) }));
+
+        thrown.Version.ShouldBe(1);
+    }
+
+    [Test]
+    [Arguments("\"Unrecorded\"")]
+    [Arguments("99")]
+    public async Task A_journal_whose_run_ended_with_an_outcome_no_run_records_throws_carrying_the_version(string outcome)
+    {
+        using var temporary = new TemporaryDirectory();
+        var builder = new GraphBuilder();
+        builder.Task("load", _ => Task.CompletedTask);
+        var graph = builder.Build();
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
+        var id = first.Snapshot.Journal!.Id;
+        var file = temporary.Combine($"{id}.journal");
+        var written = await File.ReadAllTextAsync(file);
+        written.ShouldContain("\"outcome\":\"Complete\"");
+        await File.WriteAllTextAsync(file, written.Replace("\"outcome\":\"Complete\"", $"\"outcome\":{outcome}", StringComparison.Ordinal));
+
+        var thrown = await Should.ThrowAsync<JournalFormatException>(() => Runner.RunAsync(
+            graph,
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) }));
 
         thrown.Version.ShouldBe(1);
     }
@@ -204,13 +228,13 @@ public class JournalHoldingTests
         var builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
         var graph = builder.Build();
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var id = first.Snapshot.Journal!.Id;
         await File.AppendAllTextAsync(temporary.Combine($"{id}.journal"), "{\"entry\":\"taskStarted\"}\n");
 
         var thrown = await Should.ThrowAsync<JournalFormatException>(() => Runner.RunAsync(
             graph,
-            new RunOptions { Journal = Journal.Continue(temporary.Path, id) }));
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) }));
         var listed = await Journals.ListAsync(temporary.Path);
 
         thrown.Version.ShouldBe(1);
@@ -227,14 +251,14 @@ public class JournalHoldingTests
         var load = builder.Task("load", _ => Task.CompletedTask);
         var publish = builder.Task("publish", context => fail ? throw context.Fail("not yet") : Task.CompletedTask).Requires(load);
         var graph = builder.Build();
-        var first = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.New(temporary.Path) });
+        var first = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.New(temporary.Path) });
         var id = first.Snapshot.Journal!.Id;
         var file = temporary.Combine($"{id}.journal");
         await File.WriteAllBytesAsync(file, [0xEF, 0xBB, 0xBF, .. await File.ReadAllBytesAsync(file)]);
 
-        var second = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.Continue(temporary.Path, id) });
+        var second = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) });
         fail = false;
-        var third = await Runner.RunAsync(graph, new RunOptions { Journal = Journal.Continue(temporary.Path, id) });
+        var third = await Runner.RunAsync(graph, new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) });
 
         second.Snapshot[load.Path].IsEarlierSuccess.ShouldBeTrue();
         second.Snapshot[publish.Path].Status.ShouldBe(NodeStatus.Failed);

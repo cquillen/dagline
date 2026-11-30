@@ -9,13 +9,13 @@ namespace Dagline;
 /// <remarks>
 /// A post returns at once, so what a task reports as an input shows in the run's current snapshot once the loop has applied it,
 /// not when the call returns. A checkpoint save is an input too, answered once the loop has applied it, and the checkpoint reads back
-/// from a cell the loop writes as it answers.
+/// from the step core's cell, which the core writes as the save is made, before the loop answers it.
 /// </remarks>
 /// <param name="inbox">The run's inbox, to which the inputs are posted.</param>
 /// <param name="samples">The tasks' samples, which the reports that are samples overwrite.</param>
 /// <param name="graph">The graph the run runs.</param>
 /// <param name="source">The run's current snapshot, from which a dependency's status is read.</param>
-/// <param name="checkpoints">The tasks' checkpoints, as the loop last answered their saves.</param>
+/// <param name="checkpoints">The step core's checkpoints of the tasks, as of the last save made.</param>
 internal sealed class LoopTaskRun(Inbox inbox, TaskSamples samples, Graph graph, CurrentSnapshot source, TaskCheckpoints checkpoints)
 {
     /// <summary>Overwrites the status text on the task's sample: progress is never posted.</summary>
@@ -47,7 +47,7 @@ internal sealed class LoopTaskRun(Inbox inbox, TaskSamples samples, Graph graph,
     /// </summary>
     public void AddDetail(BuiltTask task, IEnumerable<string> texts)
     {
-        var kept = KeptLines(task, texts, out var countsChanged);
+        var kept = LinesToPost(task, texts, out var countsChanged);
         if (kept.Length > 0)
         {
             inbox.Post(Input.DetailKept(task, kept));
@@ -62,7 +62,7 @@ internal sealed class LoopTaskRun(Inbox inbox, TaskSamples samples, Graph graph,
     /// </summary>
     public void Fail(BuiltTask task, string message, IEnumerable<string> detail)
     {
-        inbox.Post(Input.FailureReported(task, message, KeptLines(task, detail, out var countsChanged)));
+        inbox.Post(Input.FailureReported(task, message, LinesToPost(task, detail, out var countsChanged)));
         PostIfChanged(task, countsChanged);
     }
 
@@ -94,7 +94,7 @@ internal sealed class LoopTaskRun(Inbox inbox, TaskSamples samples, Graph graph,
         => source.Published.Nodes[graph.DependencyPositionOf(task, dependency)].Status;
 
     /// <summary>The lines of <paramref name="texts"/>, one for each line break, as far as the task's sample keeps them.</summary>
-    private string[] KeptLines(BuiltTask task, IEnumerable<string> texts, out bool countsChanged)
+    private string[] LinesToPost(BuiltTask task, IEnumerable<string> texts, out bool countsChanged)
     {
         string[] lines = [.. texts.SelectMany(LineBreaks.Lines)];
         var kept = samples[task].KeepDetail(lines.Length, out countsChanged);

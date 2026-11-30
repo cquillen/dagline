@@ -43,7 +43,7 @@ public class SummaryTests
         first.Task("report", _ => Task.CompletedTask).After(firstB);
         first.Task("old", context => throw context.Fail("no entities"));
         first.Task("gone", _ => Task.CompletedTask);
-        var earlier = await Runner.RunAsync(first.Build(), new RunOptions { Journal = Journal.New(temporary.Path, "all shards") });
+        var earlier = await Runner.RunAsync(first.Build(), new RunOptions { Journal = QuickJournal.New(temporary.Path, "all shards") });
         var id = earlier.Snapshot.Journal!.Id;
         var second = new GraphBuilder();
         second.Task("a", _ => Task.CompletedTask);
@@ -53,7 +53,7 @@ public class SummaryTests
             throw context.Fail("1 bad entity");
         });
         second.Task("report", _ => Task.CompletedTask).After(b);
-        var options = new RunOptions { Journal = Journal.Continue(temporary.Path, id) };
+        var options = new RunOptions { Journal = QuickJournal.Continue(temporary.Path, id) };
 
         await using var display = await DisplayRun.StartAsync(second.Build(), 100, 20, options);
         var summary = await display.EndAsync();
@@ -86,7 +86,7 @@ public class SummaryTests
         using var temporary = new TemporaryDirectory();
         var builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
-        var journal = JournalWriteFailure.SettleOf("load").WithMessage("disk full").In(Journal.New(temporary.Path));
+        var journal = JournalWriteFailure.SettleOf("load").WithMessage("disk full").In(QuickJournal.New(temporary.Path));
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 20, new RunOptions { Journal = journal });
         var result = display.Finish();
@@ -106,7 +106,7 @@ public class SummaryTests
         using var temporary = new TemporaryDirectory();
         var builder = new GraphBuilder();
         builder.Task("load", _ => Task.CompletedTask);
-        var journal = JournalWriteFailure.EndOfRun().WithMessage("disk full").In(Journal.New(temporary.Path));
+        var journal = JournalWriteFailure.EndOfRun().WithMessage("disk full").In(QuickJournal.New(temporary.Path));
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 20, new RunOptions { Journal = journal });
         var result = display.Finish();
@@ -271,7 +271,47 @@ public class SummaryTests
             "Cancelled (3)",
             "■ load  loaded 17 entities",
             "■ store",
-            "■ slow  still running when the run stopped waiting",
+            "■ slow  still running when the grace period ended",
+        ]);
+    }
+
+    [Test]
+    public async Task A_cancelled_task_that_reported_progress_shows_how_far_it_got_before_its_message()
+    {
+        var copy = new StoppedBody(context =>
+        {
+            context.SetStatusText("copying entities");
+            context.SetCount(17, 40);
+            context.SetMessage("copied 17 entities");
+            context.CancellationToken.ThrowIfCancellationRequested();
+        });
+        var count = new StoppedBody(context =>
+        {
+            context.SetCount(3, 8);
+            context.CancellationToken.ThrowIfCancellationRequested();
+        });
+        var builder = new GraphBuilder();
+        builder.Task("copy", copy.Body);
+        builder.Task("count", count.Body);
+        using var stop = new CancellationTokenSource();
+
+        await using var display = await DisplayRun.StartAsync(builder.Build(), 100, 20, stop: stop.Token);
+        await copy.Started;
+        await count.Started;
+        await stop.CancelAsync();
+        display.Handled("copy: running -> cancelled");
+        display.Handled("count: running -> cancelled");
+        var summary = await display.EndAsync();
+
+        summary.ShouldBe(
+        [
+            new string('─', 100),
+            "Run stopped  0s",
+            "■ 2 cancelled",
+            "",
+            "Cancelled (2)",
+            "■ copy  got to copying entities, 17 of 40 · copied 17 entities",
+            "■ count  got to 3 of 8",
         ]);
     }
 }

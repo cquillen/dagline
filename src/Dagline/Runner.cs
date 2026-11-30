@@ -35,8 +35,9 @@ public static class Runner
     /// <para>
     /// The options are checked before anything else happens: <see cref="RunOptions.MaxRunningTasks"/> and every size in
     /// <see cref="RunOptions.Limits"/> must be at least 1, every limit the graph names must have a size, and
-    /// <see cref="RunOptions.GracePeriod"/> must be from zero up to <see cref="uint.MaxValue"/> - 1 milliseconds (about 49.7 days),
-    /// or <see cref="Timeout.InfiniteTimeSpan"/>.
+    /// <see cref="RunOptions.GracePeriod"/> and <see cref="RunOptions.ReporterWait"/> must each be from zero up to
+    /// <see cref="uint.MaxValue"/> - 1 milliseconds (about 49.7 days), or <see cref="Timeout.InfiniteTimeSpan"/>. Every problem
+    /// found is thrown together, in one <see cref="RunConfigurationException"/>.
     /// A size for a limit the graph does not name is ignored.
     /// </para>
     /// <para>

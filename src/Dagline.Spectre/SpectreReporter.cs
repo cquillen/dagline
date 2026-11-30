@@ -16,7 +16,9 @@ public static class SpectreReporter
     /// when standard output is not redirected and the console accepts ANSI sequences, and the plain-text reporter otherwise.
     /// Standard input, whether the process looks like it is in CI, and the size of the console are not looked at.
     /// <see cref="DisplayMode.Force"/> always chooses the display, also on a console that is not a terminal, and
-    /// <see cref="DisplayMode.Never"/> always chooses plain text, which then draws nothing on the console.
+    /// <see cref="DisplayMode.Never"/> always chooses plain text, which then draws nothing on the console. A value that is not a
+    /// <see cref="DisplayMode"/> makes the reporter throw <see cref="ArgumentOutOfRangeException"/> as it handles
+    /// <see cref="RunStarted"/>, so the run drops it and the error is on <see cref="RunResult.ReporterErrors"/>.
     /// The plain-text reporter is a <see cref="PlainTextReporter"/> on <see cref="SpectreOptions.PlainText"/>, or on standard
     /// output as it is when the run starts, with the options' clock.
     /// </para>
@@ -34,7 +36,7 @@ public static class SpectreReporter
     /// one bar for the whole run, split by status. The third counts the tasks per status, with the running tasks that are waiting
     /// apart from those that are working and the earlier successes in brackets after the succeeded, then the warnings, and at the
     /// right the running tasks over the max running tasks, labelled <c>cap</c>, how many limits are full out of how many, and how
-    /// many ready tasks are held.
+    /// many ready tasks are held, which is left out once a drain or a stop has been applied, since nothing new starts.
     /// A count of zero is left out. Under the header come a banner once a drain or a stop has been applied, a row per group, the tasks
     /// that are working, the tasks that are waiting on external systems, and the problems so far, sharing the lines left. Below
     /// 60 columns or 15 rows the frame is the header alone. The terminal display article of the documentation describes every pane.

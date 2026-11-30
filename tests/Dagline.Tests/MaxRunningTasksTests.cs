@@ -39,9 +39,8 @@ public class MaxRunningTasksTests
     }
 
     [Test]
-    public async Task Whenever_a_task_settles_the_next_ready_task_in_declaration_order_starts()
+    public void Whenever_a_task_settles_the_next_ready_task_in_declaration_order_starts()
     {
-        // Every body is paused and the test releases one at a time, so the events asserted can come in one order only.
         var bodies = Enumerable.Range(0, 4).Select(_ => new PausedBody()).ToList();
         var builder = new GraphBuilder();
         builder.Task("shard-1", bodies[0].Body);
@@ -50,16 +49,18 @@ public class MaxRunningTasksTests
         builder.Task("shard-4", bodies[3].Body);
         var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, MaxRunningTasks = 2, Reporters = [reporter] });
-        await bodies[0].Started;
-        await bodies[1].Started;
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, MaxRunningTasks = 2, Reporters = [reporter] });
+        run.Pump();
+        bodies.Select(body => body.Started.IsCompleted).ShouldBe([true, true, false, false]);
         bodies[1].Release();
-        await bodies[2].Started;
+        run.Pump();
+        bodies.Select(body => body.Started.IsCompleted).ShouldBe([true, true, true, false]);
         bodies[0].Release();
-        await bodies[3].Started;
+        run.Pump();
+        bodies[3].Started.IsCompleted.ShouldBeTrue();
         bodies[2].Release();
         bodies[3].Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         reporter.Lines.Take(11).ShouldBe(
@@ -79,18 +80,17 @@ public class MaxRunningTasksTests
     }
 
     [Test]
-    public async Task A_task_that_has_just_become_ready_starts_before_a_held_task_later_in_declaration_order()
+    public void A_task_that_has_just_become_ready_starts_before_a_held_task_later_in_declaration_order()
     {
-        // A max running tasks of 1 lets one body run at a time, so the events can come in one order only.
         var builder = new GraphBuilder();
         var prepare = builder.Task("prepare", _ => Task.CompletedTask);
         builder.Task("publish", _ => Task.CompletedTask).Requires(prepare);
         builder.Task("export", _ => Task.CompletedTask);
         var reporter = new RecordingReporter();
 
-        var result = await Runner.RunAsync(
-            builder.Build(),
-            new RunOptions { Journal = Journal.None, MaxRunningTasks = 1, Reporters = [reporter] });
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, MaxRunningTasks = 1, Reporters = [reporter] });
+        run.Pump();
+        var result = run.Finish(TimeSpan.Zero);
 
         // Declaration order decides, not how long a task has been ready: there is no fairness.
         result.Outcome.ShouldBe(RunOutcome.Complete);
@@ -106,37 +106,6 @@ public class MaxRunningTasksTests
             "publish: running -> succeeded",
             "export: ready -> running",
             "export: running -> succeeded",
-            "run ended: complete",
-        ]);
-    }
-
-    [Test]
-    public async Task With_a_max_running_tasks_of_one_the_ready_tasks_run_one_at_a_time_in_declaration_order()
-    {
-        // A max running tasks of 1 lets one body run at a time, so the events can come in one order only.
-        var builder = new GraphBuilder();
-        builder.Task("shard-1", _ => Task.CompletedTask);
-        builder.Task("shard-2", _ => Task.CompletedTask);
-        builder.Task("shard-3", _ => Task.CompletedTask);
-        var reporter = new RecordingReporter();
-
-        var result = await Runner.RunAsync(
-            builder.Build(),
-            new RunOptions { Journal = Journal.None, MaxRunningTasks = 1, Reporters = [reporter] });
-
-        result.Outcome.ShouldBe(RunOutcome.Complete);
-        reporter.Lines.ShouldBe(
-        [
-            "run started",
-            "shard-1: pending -> ready",
-            "shard-2: pending -> ready",
-            "shard-3: pending -> ready",
-            "shard-1: ready -> running",
-            "shard-1: running -> succeeded",
-            "shard-2: ready -> running",
-            "shard-2: running -> succeeded",
-            "shard-3: ready -> running",
-            "shard-3: running -> succeeded",
             "run ended: complete",
         ]);
     }

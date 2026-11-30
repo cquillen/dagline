@@ -9,7 +9,7 @@ internal enum InputKind
     /// <summary>A task's body has ended, with the outcome its end gives.</summary>
     BodyEnded,
 
-    /// <summary>A task added a warning that is kept: one of its first <see cref="TaskSample.Kept"/>, which its sample counts.</summary>
+    /// <summary>A task added a warning that is kept: one of its first <see cref="KeptLines.Kept"/>, which its sample counts.</summary>
     WarningKept,
 
     /// <summary>A task opened a waiting scope, with its text. Always posted: the core ignores it for a task that is not running.</summary>
@@ -79,7 +79,7 @@ internal enum InputKind
 /// <param name="Kind">What happened.</param>
 /// <param name="Task">The task it happened to, for an input about a task.</param>
 /// <param name="Payload">
-/// What the input carries beyond its task: the <see cref="TaskOutcome"/> of <see cref="InputKind.BodyEnded"/>, the text of a
+/// What the input carries beyond its task: the <see cref="BodyEnding"/> of <see cref="InputKind.BodyEnded"/>, the text of a
 /// task's report, the failure of <see cref="InputKind.Written"/>, which is <see langword="null"/> when the write landed, the
 /// clock's refusal of the timer of <see cref="InputKind.ReporterWaitOver"/> or <see cref="InputKind.GracePeriodOver"/>, the
 /// <see cref="StopRequester"/> of <see cref="InputKind.Stop"/> and of a <see cref="InputKind.Start"/> with a stop already asked
@@ -105,7 +105,7 @@ internal readonly record struct Input(InputKind Kind, BuiltTask? Task = null, ob
 
     public static Input Stop(StopRequester by) => new(InputKind.Stop, Payload: by);
 
-    public static Input BodyEnded(BuiltTask task, TaskOutcome ended) => new(InputKind.BodyEnded, task, ended);
+    public static Input BodyEnded(BuiltTask task, BodyEnding ended) => new(InputKind.BodyEnded, task, ended);
 
     public static Input WarningKept(BuiltTask task, string warning) => new(InputKind.WarningKept, task, warning);
 
@@ -127,7 +127,8 @@ internal readonly record struct Input(InputKind Kind, BuiltTask? Task = null, ob
     /// <summary>The result of a write: <paramref name="failure"/> is what it threw, or <see langword="null"/> when it landed.</summary>
     public static Input Written(Exception? failure) => new(InputKind.Written, Payload: failure);
 
-    public TaskOutcome Outcome => (TaskOutcome)Payload!;
+    /// <summary>How the body of <see cref="InputKind.BodyEnded"/> ended.</summary>
+    public BodyEnding Ended => (BodyEnding)Payload!;
 
     /// <summary>The failure of a write, or the clock's refusal of a wait's timer: <see langword="null"/> for neither.</summary>
     public Exception? Failure => (Exception?)Payload;

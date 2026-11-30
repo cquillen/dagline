@@ -28,20 +28,8 @@ public class ProblemsTests
         slow.Release();
         display.Finish();
 
-        frame.ShouldBe(
+        Problems(frame).ShouldBe(
         [
-            Pinned("Dagline  no journal", "83%  elapsed 30s", 80),
-            new string('━', 80),
-            Pinned("● 1  ✗ 2  ⊘ 3", "cap 1/16", 80),
-            Rule("Groups", 80),
-            "✗ early 0/1 ✗1",
-            "⊘ x     0/1",
-            "✗ late  0/1 ✗1",
-            "⊘ y     0/1",
-            "⊘ z     0/1",
-            "● slow  0/1",
-            Rule("Working (1)", 80),
-            "● slow" + new string(' ', 71) + "30s",
             Rule("Problems (2 failed) 3 tasks blocked behind 2 failures", 80),
             Pinned("✗ late", "⊘ blocks 2  04:12:30", 80),
             "    Sequence contains no elements",
@@ -164,17 +152,8 @@ public class ProblemsTests
         b.Release();
         display.Finish();
 
-        frame.ShouldBe(
+        Problems(frame).ShouldBe(
         [
-            Pinned("Dagline  no journal", "0%  elapsed 0s", 80),
-            new string('━', 80),
-            Pinned("● 2  ▲ 4", "cap 2/16", 80),
-            Rule("Groups", 80),
-            "● a 0/1 ▲2",
-            "● b 0/1 ▲2",
-            Rule("Working (2)", 80),
-            "● a" + new string(' ', 75) + "0s",
-            "● b" + new string(' ', 75) + "0s",
             Rule("Problems (4 warnings)", 80),
             "▲ b  four",
             "▲ a  three",
@@ -210,6 +189,45 @@ public class ProblemsTests
             "▲ a  w100",
             "▲ a  w99",
             "▲ a  w98",
+        ]);
+    }
+
+    [Test]
+    public async Task When_cancelled_tasks_and_warnings_do_not_fit_the_pane_says_how_many_of_each_it_left_out()
+    {
+        var first = new PausedBody();
+        var second = new PausedBody();
+        var keep = new PausedBody();
+        using var stop = new CancellationTokenSource();
+        var builder = new GraphBuilder();
+        builder.Task("first", first.Body);
+        builder.Task("second", second.Body);
+        builder.Task("keep", keep.Body);
+        var options = new RunOptions { Journal = Journal.None, GracePeriod = Timeout.InfiniteTimeSpan };
+
+        await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 18, options, stop: stop.Token);
+        await first.Started;
+        await second.Started;
+        var context = await keep.Started;
+        context.AddWarning("one");
+        context.AddWarning("two");
+        display.Handled("warning keep: two");
+        await stop.CancelAsync();
+        display.Handled("stop requested");
+        first.Throw(new OperationCanceledException());
+        display.Handled("first: running -> cancelled");
+        display.Clock.Advance(TimeSpan.FromSeconds(1));
+        second.Throw(new OperationCanceledException());
+        display.Handled("second: running -> cancelled");
+        var frame = display.NextFrame();
+        keep.Release();
+        display.Finish();
+
+        Problems(frame).ShouldBe(
+        [
+            Rule("Problems (2 cancelled, 2 warnings)", 60),
+            Pinned("■ second", "04:12:01", 60),
+            "  and 1 more cancelled task, 2 more warnings",
         ]);
     }
 

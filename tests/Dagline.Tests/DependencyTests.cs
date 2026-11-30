@@ -1,3 +1,4 @@
+using Dagline.Testing;
 using Dagline.TestSupport;
 
 namespace Dagline.Tests;
@@ -7,7 +8,7 @@ public class DependencyTests
     private static readonly string[] _shards = ["shard-1", "shard-2", "shard-3"];
 
     [Test]
-    public async Task An_after_task_runs_once_its_upstream_has_settled()
+    public void An_after_task_runs_once_its_upstream_has_settled()
     {
         var load = new PausedBody();
         var builder = new GraphBuilder();
@@ -15,12 +16,12 @@ public class DependencyTests
         var report = builder.Task("report", _ => Task.CompletedTask).After(loadTask);
         var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        var source = await reporter.Source;
-        await load.Started;
-        var midRun = source.Current;
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        run.Pump();
+        load.Started.IsCompleted.ShouldBeTrue();
+        var midRun = run.Run.Current;
         load.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.Zero);
 
         midRun[report.Path].Status.ShouldBe(NodeStatus.Pending);
         result.Outcome.ShouldBe(RunOutcome.Complete);
@@ -178,7 +179,7 @@ public class DependencyTests
     }
 
     [Test]
-    public async Task A_dependency_declared_on_a_group_applies_to_every_task_beneath_that_group()
+    public void A_dependency_declared_on_a_group_applies_to_every_task_beneath_that_group()
     {
         var prepare = new PausedBody();
         var builder = new GraphBuilder();
@@ -190,12 +191,12 @@ public class DependencyTests
         var report = reports.Task("report", _ => Task.CompletedTask);
         var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        var source = await reporter.Source;
-        await prepare.Started;
-        var prepareRunning = source.Current;
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        run.Pump();
+        prepare.Started.IsCompleted.ShouldBeTrue();
+        var prepareRunning = run.Run.Current;
         prepare.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.Zero);
 
         prepareRunning[load.Path].Status.ShouldBe(NodeStatus.Pending);
         prepareRunning[deepLoad.Path].Status.ShouldBe(NodeStatus.Pending);
@@ -215,28 +216,25 @@ public class DependencyTests
     }
 
     [Test]
-    public async Task A_dependency_of_either_kind_against_a_group_waits_for_every_task_beneath_it_at_any_depth()
+    public void A_dependency_of_either_kind_against_a_group_waits_for_every_task_beneath_it_at_any_depth()
     {
         var prepare = new PausedBody();
         var load = new PausedBody();
-        var prepareSettled = new PausedBody();
         var builder = new GraphBuilder();
         var shard = builder.Group("shard-1");
         var prepareTask = shard.Task("prepare", prepare.Body);
         shard.Group("tenant-a").Group("batch-1").Task("load", load.Body);
         var publish = builder.Task("publish", _ => Task.CompletedTask).Requires(shard);
         var report = builder.Task("report", _ => Task.CompletedTask).After(shard);
-        builder.Task("prepare-settled", prepareSettled.Body).Requires(prepareTask);
         var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
-        var source = await reporter.Source;
+        var run = ScriptedRun.Start(builder.Build(), new RunOptions { Journal = Journal.None, Reporters = [reporter] });
+        run.Pump();
         prepare.Release();
-        await prepareSettled.Started;
-        var oneTaskLeft = source.Current;
-        prepareSettled.Release();
+        run.Pump();
+        var oneTaskLeft = run.Run.Current;
         load.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.Zero);
 
         oneTaskLeft[prepareTask.Path].Status.ShouldBe(NodeStatus.Succeeded);
         oneTaskLeft[publish.Path].Status.ShouldBe(NodeStatus.Pending);

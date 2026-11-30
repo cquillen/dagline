@@ -1,4 +1,6 @@
-namespace Dagline.TestSupport;
+using Dagline.TestSupport;
+
+namespace Dagline.Tests;
 
 /// <summary>
 /// The key of the tests in one test project that are about durability and heavy on the disk, which take it in turns:

@@ -82,7 +82,7 @@ Three lines about the whole run.
 
 - **The first** names the run: the journal's description, its id and which run of it this is, as in `Dagline  all shards  journal 20261111T041200Z-a3f9c2 · run 2`, or `no journal`. Two displays side by side can be told apart by it. At the right are the percentage of tasks settled, rounded down, and the time elapsed since the run started. There is no estimate of the time remaining, since the run cannot know it.
 - **The second** is one bar for the whole run, split by status: earlier successes first and dimmer, then the successes of this run, the failed, blocked and cancelled tasks, the working and the waiting ones. The rest of the bar, the tasks not yet started, is empty.
-- **The third** counts the tasks per status: succeeded, working, waiting, ready, pending, failed, blocked, cancelled, then the warnings. Earlier successes follow the succeeded in brackets, as in `✓ 1,560 (1,543 earlier)`, so you can see how much this run did itself. At the right are the running tasks over the [max running tasks](running-and-stopping.md#sizing-the-max-running-tasks-and-limits) (`cap 55/96`), how many limits are full out of how many (`1 of 11 limits full`), and how many ready tasks are [held](../../GLOSSARY.md#scheduling) (`6 ready, held`), so a busy run can be told from a throttled one.
+- **The third** counts the tasks per status: succeeded, working, waiting, ready, pending, failed, blocked, cancelled, then the warnings. Earlier successes follow the succeeded in brackets, as in `✓ 1,560 (1,543 earlier)`, so you can see how much this run did itself. At the right are the running tasks over the [max running tasks](running-and-stopping.md#sizing-the-max-running-tasks-and-limits) (`cap 55/96`), how many limits are full out of how many (`1 of 11 limits full`), and how many ready tasks are [held](../../GLOSSARY.md#scheduling) (`6 ready, held`), so a busy run can be told from a throttled one. Once a drain or a stop is applied the held count is left out, since nothing new starts and the ready tasks will never start in this run; they are still counted as ready.
 
 A count of zero is left out, and so are full limits and held tasks when there are none. The running tasks over the max running tasks are always shown.
 
@@ -135,22 +135,22 @@ Below 60 columns or 15 rows, the frame is the header alone, cut to fit, so a nar
 
 <xref:Dagline.ConsoleStop.Hook*>, in the core `Dagline` package, hooks the console's cancel key and SIGTERM to the run you give it. Hook it once the run has started and dispose the hook when the run has ended, as `using var` does:
 
-- **The first Ctrl+C** drains the run: it starts nothing more and lets its running tasks finish, however long they take.
-- **The second Ctrl+C**, or **a SIGTERM** at any time, stops the run: its running tasks are told to end, and it waits for them for at most its [grace period](running-and-stopping.md#the-grace-period).
+- **A Ctrl+C on a run with no drain applied** drains it: it starts nothing more and lets its running tasks finish, however long they take.
+- **A Ctrl+C on a run with a drain applied**, whoever asked for the drain, or **a SIGTERM** at any time, stops the run: its running tasks are told to end, and it waits for them for at most its [grace period](running-and-stopping.md#the-grace-period).
 - Both are swallowed, so your process lives on and the run returns its result.
-- **After the stop** nothing more is asked and nothing is swallowed, so the operating system ends the process. That is the way out of an app that hangs, even after a stop.
+- **Once a stop is applied**, whoever asked for it: the hook, your app, or Dagline itself after a journal write failed, nothing more is asked and nothing is swallowed, so the operating system ends the process. That is the way out of an app that hangs, even after a stop.
 
-Disposing unhooks both, and a Ctrl+C or SIGTERM after that is your app's own business again. The hook listens to nothing but the console's cancel key event and SIGTERM, and Dagline hooks nothing at all unless your app calls `Hook`. Of the cancel key event it handles Ctrl+C alone: Ctrl+Break is not counted and not swallowed, so it ends the process as it would with no hook. Ctrl+C presses are counted by the hook itself, so a `Drain` your app asks of the run does not make the next Ctrl+C a stop. The display does not depend on the hook: any drain or stop of the run shows the banner.
+Disposing unhooks both, and a Ctrl+C or SIGTERM after that is your app's own business again. The hook listens to nothing but the console's cancel key event and SIGTERM, and Dagline hooks nothing at all unless your app calls `Hook`. Of the cancel key event it handles Ctrl+C alone: Ctrl+Break is not swallowed, so it ends the process as it would with no hook. The hook reads where the run is from its snapshot, so after a `Drain` your app asks of the run, the next Ctrl+C stops it, and after a `Stop`, the next Ctrl+C ends the process. The display does not depend on the hook: any drain or stop of the run shows the banner.
 
 ### The banner
 
 Once a drain has been applied, one line appears under the header:
 
 ```text
- DRAINING  letting 11 running tasks finish · Ctrl+C again to stop
+ DRAINING  letting 11 running tasks finish · Ctrl+C to stop
 ```
 
-It says how many running tasks the run is letting finish. There is no time left to show, since a drain waits for as long as the tasks take, and the banner says what a second Ctrl+C does with `ConsoleStop`.
+It says how many running tasks the run is letting finish. There is no time left to show, since a drain waits for as long as the tasks take, and the banner says what a Ctrl+C now does with `ConsoleStop`: it stops the run, whoever asked for the drain.
 
 Once a stop has been applied, after a drain or not, the line says so instead:
 
@@ -158,7 +158,7 @@ Once a stop has been applied, after a drain or not, the line says so instead:
  STOPPING  waiting for 11 running tasks to end · 26s left
 ```
 
-It says how many running tasks the run is waiting for and the time left until the deadline, which counts down as the display redraws. With an unlimited grace period the time is left out. Nothing but the grace period running out ends the wait, so the banner offers no key: an operator who cannot wait kills the process. When Dagline itself stopped the run, because its [journal could not be written](running-and-stopping.md#when-a-journal-write-fails), the banner says so, so that you do not think you pressed something:
+It says how many running tasks the run is waiting for and the time left until the deadline, which counts down as the display redraws. With an unlimited grace period the time is left out. Nothing but the grace period running out ends the wait, so the banner offers no key: an operator who cannot wait kills the process. When Dagline itself stopped the run, because its [journal could not be written](running-and-stopping.md#when-a-journal-write-fails), which the snapshot's <xref:Dagline.StopState.Reason> gives as `JournalWriteFailed`, the banner says so, so that you do not think you pressed something:
 
 ```text
  STOPPING  the journal could not be written · waiting for 3 running tasks to end · 26s left
@@ -194,7 +194,7 @@ In order:
 2. The count per status, with earlier successes in brackets, and the warnings.
 3. How many tasks a stopped run never reached.
 4. **Failures**, in declaration order: the kind, when the task failed, how long it ran and how far it got; its message; its detail lines, and how many more were counted but not kept; and what it blocked, named by the roots of the cascade, with the number of tasks beneath a root that is a group, as in `finish (1)`.
-5. **Cancelled** tasks, each with its message if it has one, such as `still running when the run stopped waiting` for a task the run let go of.
+5. **Cancelled** tasks, each with how far it got and its message, when it has them, as in `■ load  got to loading entities, 17 of 40 · still running when the grace period ended` for a task the run let go of. How far it got is its last status text and count, worded as for a failure.
 6. **Warnings**: the total and how many tasks have any, then each task with warnings added in this run, its kept warnings beneath it and how many more were not kept, and one line for the warnings on earlier successes, which an earlier run's summary listed.
 7. For a run with a journal: how many tasks a run that continues it has left, the earlier successes set aside to run again, and how many journal paths are not in the graph.
 
@@ -207,6 +207,7 @@ There is no exit code in the summary, so it never disagrees with the code your a
 - With `DisplayMode.Auto`, the default, it chooses the display when standard output is not redirected and the console accepts ANSI sequences, and the plain-text reporter otherwise. Standard input is not looked at, so piping input into your app keeps the display, and neither is whether the process looks like it runs in CI, nor the size of the terminal.
 - `DisplayMode.Force` always chooses the display, even on a console that is not a terminal.
 - `DisplayMode.Never` always chooses plain text, and nothing is drawn on the console.
+- A value that is not a `DisplayMode` makes the reporter throw as it handles `RunStarted`: the run drops it, and the error is on `RunResult.ReporterErrors`.
 
 The plain-text reporter is a <xref:Dagline.PlainTextReporter> on the writer you set as <xref:Dagline.Spectre.SpectreOptions.PlainText>, or on standard output as it is when the run starts, and prints the run as timestamped lines: see [the plain-text reporter](reporters.md#the-plain-text-reporter). The reporter never closes the writer. If the display is chosen and drawing fails, the rest of the run goes to the same writer as plain text, after one line saying so.
 

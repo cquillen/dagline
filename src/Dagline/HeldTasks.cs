@@ -18,9 +18,7 @@ namespace Dagline;
 /// as given back, so the sets it never reached are offered at the next walk, whichever limits the settle before it gives back.
 /// </para>
 /// <para>
-/// Trying again every task held by a limit each time it was given back made each walk try nearly all of them to start one, so a run's slot
-/// tries grew with the square of its tasks. Keeping held tasks under a limit one by one, rather than by their set of limits,
-/// moved a task holding two full limits from one to the other at every settle of either, at the cost of a try each time.
+/// Each held task is tried at most once per limit given back.
 /// </para>
 /// <para>
 /// It is not thread-safe: <see cref="StepCore"/> owns it and uses it one input at a time.

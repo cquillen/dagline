@@ -11,6 +11,7 @@
 *REMOVED*static Dagline.Runner.RunAsync(Dagline.Graph! graph, Dagline.RunOptions! options, Dagline.StopSignal? stop = null) -> System.Threading.Tasks.Task<Dagline.RunResult!>!
 *REMOVED*static Dagline.Journal.Continue(string! directory, string! id) -> Dagline.Journal!
 *REMOVED*static Dagline.Journal.New(string! directory, string? description = null) -> Dagline.Journal!
+*REMOVED*Dagline.JournalWriteException.Snapshot.get -> Dagline.Snapshot!
 Dagline.DrainRequested
 Dagline.DrainRequested.Equals(Dagline.DrainRequested? other) -> bool
 Dagline.DrainState
@@ -62,3 +63,10 @@ Dagline.RunEnded.JournalError.get -> System.Exception?
 Dagline.RunEnded.Outcome.get -> Dagline.RunOutcome
 Dagline.RunOutcome.Unrecorded = 3 -> Dagline.RunOutcome
 Dagline.RunResult.JournalError.get -> System.Exception?
+Dagline.StopReason
+Dagline.StopReason.AppAsked = 0 -> Dagline.StopReason
+Dagline.StopReason.JournalWriteFailed = 1 -> Dagline.StopReason
+Dagline.StopState.Reason.get -> Dagline.StopReason
+Dagline.RunEnded.JournalListsTheRunAsDied.get -> bool
+Dagline.Snapshot.LeftForALaterRun.get -> int
+Dagline.Snapshot.EarlierSuccessesWarningCount.get -> int

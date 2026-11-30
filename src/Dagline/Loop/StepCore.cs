@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Dagline;
 
 /// <summary>
@@ -7,7 +9,7 @@ namespace Dagline;
 /// <remarks>
 /// <para>
 /// It has no thread, no clock and no await, and is given one input at a time by the loop alone. It owns the task instances, the
-/// ready tasks, the slots, the held tasks, the roll-up and the snapshots, and where the run is in its life.
+/// ready tasks, the slots, the held tasks, the roll-up, the snapshots and the tasks' checkpoints, and where the run is in its life.
 /// </para>
 /// <para>
 /// A record is always the last effect of its list. What follows the write is kept in <see cref="_afterWrite"/>, and the core then
@@ -68,8 +70,8 @@ internal sealed class StepCore
     private readonly int _maxRunningTasks;
     private readonly TimeSpan _gracePeriod;
     private readonly Dictionary<string, int> _limits;
-    private readonly string _user = Environment.UserName;
-    private readonly string _machine = Environment.MachineName;
+    private readonly string _user;
+    private readonly string _machine;
     private readonly Continuation _continuation;
 
     // The tasks running now, whose samples' counts beyond the kept are taken as each change is closed.
@@ -105,7 +107,9 @@ internal sealed class StepCore
     private RunMilestones _milestones = new(Started: default, Drain: null, Stop: null, Ended: null, Outcome: null);
 
     /// <param name="graph">The graph the run runs.</param>
-    /// <param name="settings">The settings of the run: the sizes of its slots and its grace period.</param>
+    /// <param name="settings">
+    /// The settings of the run: the sizes of its slots, its grace period, and the user and machine its start records.
+    /// </param>
     /// <param name="journal">
     /// The journal the run is on, as it was folded when opened, or <see langword="null"/> for a run with no journal. What the run
     /// takes from it is decided here, once, before the run starts: a task it holds as an earlier success begins succeeded and is
@@ -122,37 +126,53 @@ internal sealed class StepCore
         _continuation = new Continuation(graph, journal);
         _maxRunningTasks = settings.Sizes.MaxRunningTasks;
         _gracePeriod = settings.GracePeriod;
+        _user = settings.User;
+        _machine = settings.Machine;
         _limits = graph.LimitNames
             .Zip(settings.Sizes.Limits)
             .ToDictionary(limit => limit.First.Text, limit => limit.Second, LimitName.TextComparer);
-        _slots = new Slots(graph.LimitNames, settings.Sizes);
+        _slots = new Slots(settings.Sizes);
         _held = new HeldTasks(graph, _slots);
         _dependencies = new UnmetDependencies(graph);
         _isPending = task => InstanceOf(task).Status is NodeStatus.Pending;
         _instances = new TaskInstance?[graph.Nodes.Length];
         Samples = samples ?? new TaskSamples(graph);
         var atTheStart = new NodeSnapshot?[graph.Nodes.Length];
+        var checkpointsAtTheStart = new string[graph.Nodes.Length];
         foreach (var task in graph.Tasks)
         {
-            var instance = _continuation.EarlierSuccessOf(task) is { } recorded
-                ? TaskInstance.EarlierSuccess(task, recorded)
-                : new TaskInstance(task, journal?.CheckpointAt(task.Path) ?? "");
+            TaskInstance instance;
+            if (_continuation.EarlierSuccessOf(task) is { } recorded)
+            {
+                instance = TaskInstance.EarlierSuccess(task, recorded);
+                checkpointsAtTheStart[task.Position] = "";
+            }
+            else
+            {
+                instance = new TaskInstance(task);
+                checkpointsAtTheStart[task.Position] = journal?.CheckpointAt(task.Path) ?? "";
+            }
+
             _instances[task.Position] = instance;
             atTheStart[task.Position] = instance.ToNodeSnapshot();
         }
+
+        Checkpoints = new TaskCheckpoints(graph, task => checkpointsAtTheStart[task.Position]);
 
         _rollUp = new RollUp(graph, atTheStart);
         _snapshots = new SnapshotTaker(
             graph.Nodes.Select(node => atTheStart[node.Position] ?? _rollUp.SnapshotOf((BuiltGroup)node)),
             graph.Positions,
-            _slots,
+            new LimitUses(graph.LimitNames, settings.Sizes),
             new SnapshotJournal(journal?.NextRun)
             {
                 SetAside = [.. _continuation.SetAside.Select(task => task.Path)],
                 JournalPathsNotInGraph = _continuation.PathsNotInGraph,
                 JournalPathsNotInGraphUnsucceeded = _continuation.PathsNotInGraphUnsucceeded,
             },
-            Samples);
+            position => _instances[position]!.ToNodeSnapshot(),
+            position => Samples[position].Version,
+            position => Samples[position].Read());
     }
 
     /// <summary>
@@ -167,10 +187,11 @@ internal sealed class StepCore
     public int[] Sampled => _snapshots.Sampled;
 
     /// <summary>
-    /// The checkpoint of a task as the core holds it: before the run starts, what a continued journal hands back, or empty. The
-    /// task's context reads it back from <see cref="TaskCheckpoints"/>, which the loop writes as it answers each save.
+    /// The checkpoint of each task, in its one home: before the run starts, what a continued journal hands back, or empty, and empty
+    /// for an earlier success. The core alone writes it, as each save is made and before the effect that answers the save; a task's
+    /// context reads it back from the body's threads.
     /// </summary>
-    public string CheckpointOf(BuiltTask task) => InstanceOf(task).Checkpoint;
+    public TaskCheckpoints Checkpoints { get; }
 
     /// <summary>How many times the run has tried to take the slots of a ready task so far, as <see cref="Slots.Tries"/> counts them.</summary>
     public int SlotTries => _slots.Tries;
@@ -233,7 +254,7 @@ internal sealed class StepCore
                 Start(input.StoppedBeforeTheStart);
                 break;
             case InputKind.BodyEnded:
-                BodyEnded(input.Task!, input.Outcome);
+                BodyEnded(input.Task!, input.Ended);
                 break;
             case InputKind.WarningKept:
                 Report(input.Task!, InstanceOf(input.Task!).Warn(input.Text!, _now));
@@ -263,7 +284,7 @@ internal sealed class StepCore
                 Drain();
                 break;
             case InputKind.Stop:
-                Stop(input.Requester);
+                Stop(input.Requester, StopReason.AppAsked);
                 break;
             case InputKind.GracePeriodOver:
                 LetGo();
@@ -330,8 +351,9 @@ internal sealed class StepCore
 
     /// <summary>
     /// The run's start is written: it is published, then each node already settled tells its dependents, the tasks whose
-    /// dependencies are all met become ready, the groups settled so far are announced, a stop already asked for is applied, and
-    /// the ready tasks that fit start.
+    /// dependencies are all met become ready, the groups settled so far are announced, and the ready tasks that fit start. A stop
+    /// asked for before the start is applied in their place, through <see cref="Stop"/> like any later stop: nothing is running
+    /// yet, so the run ends.
     /// </summary>
     private void AfterTheRunStartIsWritten()
     {
@@ -358,7 +380,8 @@ internal sealed class StepCore
         AnnounceSettledGroups(_rollUp.TakeSettled());
         if (_stoppedBeforeTheStart)
         {
-            ApplyStop(StopRequester.App);
+            Stop(StopRequester.App, StopReason.AppAsked);
+            return;
         }
 
         StartWhatFits();
@@ -368,12 +391,11 @@ internal sealed class StepCore
     /// A task's body has ended: the task settles, and its settle is recorded, flushed, before it is published and before what
     /// follows from it is decided. A task that is not running gives nothing.
     /// </summary>
-    private void BodyEnded(BuiltTask task, TaskOutcome ended)
+    private void BodyEnded(BuiltTask task, BodyEnding ended)
     {
         FreezeSampleOf(task);
 
-        // Only a stop tells the tasks, so only after a stop is a cancellation exception a cancellation: during a drain it is a failure.
-        var changes = InstanceOf(task).Settle(HasStopped ? ended.OnceStopped() : ended, _now);
+        var changes = InstanceOf(task).Settle(ended, afterAStop: HasStopped, _now);
         if (changes.Count == 0)
         {
             return;
@@ -559,7 +581,7 @@ internal sealed class StepCore
     {
         if (_writeFailure is not null && !HasStopped)
         {
-            Stop(StopRequester.Dagline);
+            Stop(StopRequester.Dagline, StopReason.JournalWriteFailed);
             return;
         }
 
@@ -748,19 +770,19 @@ internal sealed class StepCore
         var instance = InstanceOf(task);
         if (instance.CheckpointChangeRefusal() is { } refusal)
         {
-            _effects.Add(Effect.SaveRefused(task, save, refusal));
+            _effects.Add(Effect.SaveRefused(save, refusal));
             return;
         }
 
         if (_writeFailure is { } failed)
         {
-            _effects.Add(Effect.SaveNotWritten(task, save, failed));
+            _effects.Add(Effect.SaveRefused(save, new JournalWriteException(failed)));
             return;
         }
 
-        if (!instance.IsCheckpointChangedBy(save.Text))
+        if (!Checkpoints.IsChangedBy(task, save.Text))
         {
-            _effects.Add(Effect.SaveMade(task, save));
+            _effects.Add(Effect.SaveMade(save));
             return;
         }
 
@@ -777,8 +799,8 @@ internal sealed class StepCore
     {
         var (task, save) = _saving!.Value;
         _saving = null;
-        InstanceOf(task).ChangeCheckpoint(save.Text);
-        _effects.Add(Effect.SaveMade(task, save));
+        Checkpoints.Saved(task, save.Text);
+        _effects.Add(Effect.SaveMade(save));
     }
 
     /// <summary>
@@ -787,9 +809,9 @@ internal sealed class StepCore
     /// </summary>
     private void SaveNotRecorded(Exception failure)
     {
-        var (task, save) = _saving!.Value;
+        var save = _saving!.Value.Save;
         _saving = null;
-        _effects.Add(Effect.SaveNotWritten(task, save, failure));
+        _effects.Add(Effect.SaveRefused(save, new JournalWriteException(failure)));
     }
 
     /// <summary>
@@ -818,14 +840,14 @@ internal sealed class StepCore
     /// those running for the grace period. A zero grace period lets go of them at once; with nothing running the run ends. A stop
     /// can follow a drain, and a stop asked for again changes nothing, whoever asks: only the grace period ends the wait.
     /// </summary>
-    private void Stop(StopRequester by)
+    private void Stop(StopRequester by, StopReason reason)
     {
         if (LifeNow is not (Life.Running or Life.Draining))
         {
             return;
         }
 
-        ApplyStop(by);
+        ApplyStop(by, reason);
         if (_gracePeriod == TimeSpan.Zero && !NothingIsRunning)
         {
             LetGo();
@@ -840,16 +862,16 @@ internal sealed class StepCore
     /// timer is started, both before the stop is published, so the token is signalled before the run can end and a reporter that
     /// hears of the stop finds the grace period already running.
     /// </summary>
-    private void ApplyStop(StopRequester by)
+    private void ApplyStop(StopRequester by, StopReason reason)
     {
         _milestones = _milestones with
         {
-            Stop = new StopState(_now, _gracePeriod, GracePeriodRules.DeadlineFrom(_now, _gracePeriod), by),
+            Stop = new StopState(_now, _gracePeriod, GracePeriodRules.DeadlineFrom(_now, _gracePeriod), by, reason),
         };
         _effects.Add(Effect.SignalTheTasks);
         if (!NothingIsRunning && !GracePeriodRules.IsUnlimited(_gracePeriod) && _gracePeriod > TimeSpan.Zero)
         {
-            _effects.Add(Effect.StartGracePeriod);
+            _effects.Add(Effect.StartGracePeriod(_gracePeriod));
         }
 
         Publish(new StopRequested(_now, by, _gracePeriod));
@@ -857,7 +879,7 @@ internal sealed class StepCore
 
     /// <summary>
     /// The grace period is over, or was zero: unless nothing is running, the grace end is published at once, then each running
-    /// task is let go of in declaration order, settled as left behind. Those settles are recorded, flushed, before they are
+    /// task is let go of in declaration order, settled as let go. Those settles are recorded, flushed, before they are
     /// published, as any settle is, and what follows from them is decided once that write lands.
     /// </summary>
     private void LetGo()
@@ -874,7 +896,7 @@ internal sealed class StepCore
             if (InstanceOf(task).Status is NodeStatus.Running)
             {
                 FreezeSampleOf(task);
-                Settle(task, InstanceOf(task).LeaveBehind(_now), _entries);
+                Settle(task, InstanceOf(task).LetGo(_now), _entries);
             }
         }
 
@@ -923,11 +945,13 @@ internal sealed class StepCore
             case AfterWrite.Save:
                 SaveNotRecorded(failure);
                 break;
-            default:
+            case AfterWrite.RunStart or AfterWrite.Settles or AfterWrite.End:
                 // The run's start and settles go on as though written, and stop in place of any start. The end keeps the outcome
                 // the run reached, since the run had ended before its write failed.
                 Continue(follows);
                 return;
+            default:
+                throw new UnreachableException($"No write was under way, and its result was given: {follows}.");
         }
 
         // Which, once a write has failed, starts nothing: Dagline stops the run, unless a stop has been applied.
@@ -953,22 +977,34 @@ internal sealed class StepCore
             case AfterWrite.Save:
                 AfterTheSaveIsWritten();
                 break;
+            default:
+                throw new UnreachableException($"No write was under way to continue from: {follows}.");
         }
     }
 
-    /// <summary>Records a task as it is after a change to its instance, for the next snapshot, and tells the roll-up of the change.</summary>
+    /// <summary>
+    /// Records a task as it is after a change to its instance, for the next snapshot, and tells the roll-up what the change means
+    /// for the counts: its move of status or its wait's begin or end, if either, then the task's warning count, after every change.
+    /// </summary>
     private void Apply(BuiltTask task, TaskChange change)
     {
-        if (change.Task is { } node)
+        _snapshots.Record(task.Position, change.Task);
+
+        switch (change.Event)
         {
-            _snapshots.Record(task.Position, node);
-        }
-        else
-        {
-            _snapshots.Record(task.Position, InstanceOf(task));
+            case TaskStatusChanged moved:
+                _rollUp.TaskMoved(task, moved.From, moved.To);
+                break;
+            case WaitingChanged waited:
+                _rollUp.TaskWaitChanged(task, waited.Waiting);
+                break;
+            case WarningAdded or null:
+                break;
+            default:
+                throw new UnreachableException($"A change to a task produced an event no task change makes: {change.Event}.");
         }
 
-        _rollUp.TaskChanged(task, change.Event, InstanceOf(task).WarningCount);
+        _rollUp.WarningCountIs(task, InstanceOf(task).WarningCount);
     }
 
     /// <summary>Publishes an event now, with what has changed in the snapshot since the last event.</summary>
@@ -988,7 +1024,7 @@ internal sealed class StepCore
     {
         TakeCountsBeyondKept();
         _rollUp.HandOverChanged(_snapshots);
-        return _snapshots.Close(_milestones, _rollUp.RunCounts);
+        return _snapshots.Close(_milestones, _rollUp.RunCounts, _slots.Tally());
     }
 
     // Indexed by position among the nodes, so a group's place is empty.

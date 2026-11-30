@@ -11,7 +11,7 @@ public class WorkingAndWaitingTests
         var totals = new PausedBody();
         var duplicates = new PausedBody();
         var crossCheck = new PausedBody();
-        var extract = new PausedBody();
+        var extract = new WaitingBody("external job", status: "job 48067 running");
         var builder = new GraphBuilder();
         var first = builder.Task("gate", gate.Body);
         var check = builder.Group("check");
@@ -28,12 +28,7 @@ public class WorkingAndWaitingTests
             context.SetStatusText("cross-checking");
             return crossCheck.Body(context);
         }).After(first);
-        builder.Group("process").Task("extract", async context =>
-        {
-            context.SetStatusText("job 48067 running");
-            using var wait = context.BeginWaiting("external job");
-            await extract.Body(context);
-        });
+        builder.Group("process").Task("extract", extract.Body);
 
         await using var display = await DisplayRun.StartAsync(builder.Build(), 100, 32);
         await totals.Started;
@@ -50,15 +45,8 @@ public class WorkingAndWaitingTests
         extract.Release();
         display.Finish();
 
-        frame.ShouldBe(
+        frame.SkipWhile(line => !line.StartsWith("── Working", StringComparison.Ordinal)).ShouldBe(
         [
-            "Dagline  no journal" + new string(' ', 65) + "20%  elapsed 50s",
-            new string('━', 100),
-            "✓ 1  ● 3  ◌ 1                                                                               cap 4/16",
-            "── Groups " + new string('─', 90),
-            "✓ gate    1/1",
-            "● check   ●●● 0/3",
-            "◌ process ◌ 0/1",
             "── Working (3) " + new string('─', 85),
             "● check/totals       ━━━━━━━───────── 1,928 of 4,087  summing entities                           50s",
             "● check/duplicates                                                                               50s",
@@ -118,6 +106,24 @@ public class WorkingAndWaitingTests
     }
 
     [Test]
+    public async Task A_time_running_of_an_hour_or_more_is_shown_in_hours_and_minutes()
+    {
+        var a = new PausedBody();
+        var builder = new GraphBuilder();
+        builder.Task("a", a.Body);
+
+        await using var display = await DisplayRun.StartAsync(builder.Build(), 80, 24);
+        await a.Started;
+        display.Pump();
+        display.Clock.Advance(TimeSpan.FromHours(1) + TimeSpan.FromMinutes(15));
+        var frame = display.NextFrame();
+        a.Release();
+        display.Finish();
+
+        frame[^1].ShouldBe("● a" + new string(' ', 71) + "1h 15m");
+    }
+
+    [Test]
     public async Task When_more_tasks_are_working_than_fit_the_pane_says_how_many_it_left_out()
     {
         var bodies = Enumerable.Range(0, 12).Select(_ => new PausedBody()).ToArray();
@@ -155,13 +161,13 @@ public class WorkingAndWaitingTests
     {
         WaitingBody[] waits =
         [
-            new("job 1", status: "job 48067 running"),
-            new("job 2\nqueued"),
-            new("job 3"),
-            new("job 4"),
-            new("job 5"),
-            new("job 6"),
-            new("job 7"),
+            new("job 1", status: "job 48067 running", beginsAtOnce: false),
+            new("job 2\nqueued", beginsAtOnce: false),
+            new("job 3", beginsAtOnce: false),
+            new("job 4", beginsAtOnce: false),
+            new("job 5", beginsAtOnce: false),
+            new("job 6", beginsAtOnce: false),
+            new("job 7", beginsAtOnce: false),
         ];
         var builder = new GraphBuilder();
         var load = builder.Group("load");
@@ -214,7 +220,7 @@ public class WorkingAndWaitingTests
     [Test]
     public async Task A_waiting_task_whose_status_text_was_set_empty_shows_its_waiting_text()
     {
-        var wait = new WaitingBody("job 17", status: "");
+        var wait = new WaitingBody("job 17", status: "", beginsAtOnce: false);
         var builder = new GraphBuilder();
         builder.Task("poll", wait.Body);
 
@@ -229,7 +235,7 @@ public class WorkingAndWaitingTests
     }
 
     [Test]
-    public async Task The_waiting_pane_is_not_shown_when_no_task_is_waiting_and_the_working_pane_not_when_none_is_running()
+    public async Task The_waiting_pane_is_not_shown_when_no_task_is_waiting()
     {
         var a = new PausedBody();
         var builder = new GraphBuilder();
@@ -245,32 +251,5 @@ public class WorkingAndWaitingTests
         running.ShouldContain(line => line.StartsWith("── Working (1) ", StringComparison.Ordinal));
         running.ShouldNotContain(line => line.StartsWith("── Waiting", StringComparison.Ordinal));
         running[^1].ShouldStartWith("● a ");
-    }
-
-    /// <summary>A task body that begins waiting when the test says so, then pauses until released.</summary>
-    private sealed class WaitingBody(string text, string? status = null)
-    {
-        private readonly TaskCompletionSource _begin = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly PausedBody _paused = new();
-
-        public void Begin() => _begin.TrySetResult();
-
-        public void Release()
-        {
-            Begin();
-            _paused.Release();
-        }
-
-        public async Task Body(TaskContext context)
-        {
-            await _begin.Task;
-            if (status is not null)
-            {
-                context.SetStatusText(status);
-            }
-
-            using var wait = context.BeginWaiting(text);
-            await _paused.Body(context);
-        }
     }
 }

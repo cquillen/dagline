@@ -1,28 +1,36 @@
 namespace Dagline.Testing;
 
 /// <summary>
-/// A clock on which every finite delay and timer ends at once, and whose time jumps forward by the delay as it does. Pass it as
+/// A clock on which every finite delay and timer ends at once, and whose time jumps on to when the delay is due as it does. Pass it as
 /// <see cref="RunOptions.TimeProvider"/>, and a graph whose tasks wait for hours completes in milliseconds. A delay or timer
 /// with an infinite due time never ends.
 /// </summary>
 /// <remarks>
 /// <para>
 /// The clock starts at midnight UTC on 1 January 2000, the same instant for every clock made, so a test sees the same times on
-/// every run. Its <see cref="LocalTimeZone"/> is UTC. Time only moves forward, and only when a timer made from the clock fires:
-/// a timer due after a delay fires as soon as the thread pool runs it, moving the time forward by that delay first. With several
-/// delays in flight the time advances by each of them. <see cref="GetTimestamp"/> counts the same time as
-/// <see cref="GetUtcNow"/>, so elapsed time measured either way is the same.
+/// every run. Its <see cref="LocalTimeZone"/> is UTC. Time only moves forward, and only when a timer made from the clock fires.
+/// A timer's due time is fixed when it is made or changed: the clock's time at that moment plus its due time. The timer fires as
+/// soon as the thread pool runs it, first moving the clock to its due time if that is later than now, and leaving the clock where
+/// it is otherwise, so time never moves backwards. Two delays made before either fires end at the later of the two, not at their
+/// sum, as on the clock of a <see cref="ScriptedRun"/>. Delays made one after another, each once the last has ended, add up. A
+/// timer fires as soon as the thread pool runs it, so a delay made after another has fired starts from the time that one moved
+/// the clock to: after several concurrent delays the time is somewhere between the latest of them and their sum, depending on the
+/// order they were made and fired in. Nothing a caller can do holds a firing back, so no caller can make sure that concurrent
+/// delays are all made before any fires and so end at the latest of them: all that is certain is that the time ends within those
+/// bounds and never moves backwards. A test that needs exact times, concurrent delays among them, uses a scripted run's clock, or
+/// a <see cref="TaskHarness"/> with no clock passed, whose own clock moves only when the harness fires a timer.
+/// <see cref="GetTimestamp"/> counts the same time as <see cref="GetUtcNow"/>, so elapsed time measured either way is the same.
 /// </para>
 /// <para>
 /// A callback never runs inside the call that created or changed its timer: it is queued to the thread pool. A periodic timer
-/// fires again and again, each firing moving the time forward by its period, until it is disposed or changed. The guard does not
+/// fires again and again, each firing due one period after the last was due, until it is disposed or changed. The guard does not
 /// stop it: the guard is checked only when a delay or timer is made, so a periodic timer already made keeps firing past it. Do
 /// not hand the clock to anything that keeps a periodic timer for the life of a run, such as a reporter: that timer would keep
 /// firing and spin.
 /// </para>
 /// <para>
 /// A run measures its <see cref="RunOptions.ReporterWait"/> on its clock, so on this clock a limited reporter wait runs out as soon
-/// as the thread pool runs its timer, moving the time forward by the wait: whether a reporter is still busy by then, and so dropped,
+/// as the thread pool runs its timer, moving the time on to the end of the wait: whether a reporter is still busy by then, and so dropped,
 /// is a race. Set the reporter wait to <see cref="Timeout.InfiniteTimeSpan"/> to let every reporter finish. A run with no busy
 /// reporter at its end makes no timer for it, and once the guard is passed a run that does need one still returns its result, each
 /// reporter dropped then carrying the <see cref="ClockGuardException"/>. The grace period after a stop is measured on the clock
@@ -80,8 +88,8 @@ public sealed class InstantClock : TimeProvider
     public override long GetTimestamp() => Interlocked.Read(ref _elapsedTicks);
 
     /// <summary>
-    /// Creates a timer that fires as soon as the thread pool runs it once <paramref name="dueTime"/> is not infinite, moving the
-    /// clock's time forward by <paramref name="dueTime"/> first.
+    /// Creates a timer that fires as soon as the thread pool runs it once <paramref name="dueTime"/> is not infinite, first moving
+    /// the clock's time on to its due time, the time now plus <paramref name="dueTime"/>, unless the clock is already past it.
     /// </summary>
     /// <param name="callback">Called each time the timer fires, never inside this call.</param>
     /// <param name="state">Passed to <paramref name="callback"/>.</param>
@@ -145,7 +153,20 @@ public sealed class InstantClock : TimeProvider
 
     private TimeSpan Elapsed => TimeSpan.FromTicks(Interlocked.Read(ref _elapsedTicks));
 
-    private void MoveForward(TimeSpan by) => Interlocked.Add(ref _elapsedTicks, by.Ticks);
+    private void MoveTo(TimeSpan due)
+    {
+        var now = Interlocked.Read(ref _elapsedTicks);
+        while (due.Ticks > now)
+        {
+            var seen = Interlocked.CompareExchange(ref _elapsedTicks, due.Ticks, now);
+            if (seen == now)
+            {
+                return;
+            }
+
+            now = seen;
+        }
+    }
 
     private sealed class InstantTimer(InstantClock clock, TimerCallback callback, object? state) : ITimer
     {
@@ -169,7 +190,7 @@ public sealed class InstantClock : TimeProvider
 
             if (dueTime != Timeout.InfiniteTimeSpan)
             {
-                Queue(schedule, dueTime, period);
+                Queue(schedule, clock.Elapsed + dueTime, period);
             }
 
             return true;
@@ -190,10 +211,10 @@ public sealed class InstantClock : TimeProvider
             return ValueTask.CompletedTask;
         }
 
-        private void Queue(long schedule, TimeSpan delay, TimeSpan period) =>
-            ThreadPool.QueueUserWorkItem(_ => Fire(schedule, delay, period));
+        private void Queue(long schedule, TimeSpan due, TimeSpan period) =>
+            ThreadPool.QueueUserWorkItem(_ => Fire(schedule, due, period));
 
-        private void Fire(long schedule, TimeSpan delay, TimeSpan period)
+        private void Fire(long schedule, TimeSpan due, TimeSpan period)
         {
             lock (_gate)
             {
@@ -202,13 +223,13 @@ public sealed class InstantClock : TimeProvider
                     return;
                 }
 
-                clock.MoveForward(delay);
+                clock.MoveTo(due);
             }
 
             callback(state);
             if (IsPeriodic(period))
             {
-                Queue(schedule, period, period);
+                Queue(schedule, due + period, period);
             }
         }
     }

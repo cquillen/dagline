@@ -14,8 +14,7 @@ public static class JournalHeader
     /// <param name="description">The description to write.</param>
     public static void SetDescription(string journalFile, string description)
     {
-        var lines = File.ReadAllText(journalFile).Split('\n');
-        lines[0] = JournalLine.WithDescription(lines[0], description);
-        File.WriteAllText(journalFile, string.Join('\n', lines));
+        Dictionary<string, string> setting = new() { ["description"] = description };
+        JournalLine.RewriteEach(journalFile, (line, index) => index == 0 ? JournalLine.WithMembers(line, setting) : line);
     }
 }

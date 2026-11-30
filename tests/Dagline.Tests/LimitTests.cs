@@ -99,9 +99,8 @@ public class LimitTests
     [Arguments("network")]
     [Arguments("database")]
     [Arguments("files")]
-    public async Task A_task_holds_its_own_limits_and_those_of_every_group_that_holds_it(string fullLimit)
+    public void A_task_holds_its_own_limits_and_those_of_every_group_that_holds_it(string fullLimit)
     {
-        // The two tasks share a limit of size 1, so one body runs at a time and the events can come in one order only.
         var builder = new GraphBuilder();
         builder.Task("holder", _ => Task.CompletedTask).Limit(fullLimit);
         builder.Group("shard-1").Limit("network")
@@ -109,7 +108,7 @@ public class LimitTests
             .Task("load", _ => Task.CompletedTask).Limit("files");
         var reporter = new RecordingReporter();
 
-        var result = await Runner.RunAsync(
+        var run = ScriptedRun.Start(
             builder.Build(),
             new RunOptions
             {
@@ -117,6 +116,8 @@ public class LimitTests
                 Limits = new Dictionary<string, int> { ["network"] = 1, ["database"] = 1, ["files"] = 1 },
                 Reporters = [reporter],
             });
+        run.Pump();
+        var result = run.Finish(TimeSpan.Zero);
 
         // Whichever of its three limits the other task fills, the nested task is passed over until that task settles.
         result.Outcome.ShouldBe(RunOutcome.Complete);
@@ -206,9 +207,8 @@ public class LimitTests
     }
 
     [Test]
-    public async Task A_ready_task_whose_limit_is_full_is_passed_over_and_a_task_behind_it_starts()
+    public void A_ready_task_whose_limit_is_full_is_passed_over_and_a_task_behind_it_starts()
     {
-        // Every body is paused and the test releases one at a time, so the events asserted can come in one order only.
         var firstLoad = new PausedBody();
         var secondLoad = new PausedBody();
         var publish = new PausedBody();
@@ -218,7 +218,7 @@ public class LimitTests
         builder.Task("publish", publish.Body);
         var reporter = new RecordingReporter();
 
-        var run = Runner.RunAsync(
+        var run = ScriptedRun.Start(
             builder.Build(),
             new RunOptions
             {
@@ -226,15 +226,15 @@ public class LimitTests
                 Limits = new Dictionary<string, int> { ["database"] = 1 },
                 Reporters = [reporter],
             });
-        var source = await reporter.Source;
-        await firstLoad.Started;
-        await publish.Started;
-        var limitFull = source.Current;
+        run.Pump();
+        (firstLoad.Started.IsCompleted, secondLoad.Started.IsCompleted, publish.Started.IsCompleted).ShouldBe((true, false, true));
+        var limitFull = run.Run.Current;
         firstLoad.Release();
-        await secondLoad.Started;
+        run.Pump();
+        secondLoad.Started.IsCompleted.ShouldBeTrue();
         secondLoad.Release();
         publish.Release();
-        var result = await run;
+        var result = run.Finish(TimeSpan.Zero);
 
         result.Outcome.ShouldBe(RunOutcome.Complete);
         limitFull[held.Path].Status.ShouldBe(NodeStatus.Ready);

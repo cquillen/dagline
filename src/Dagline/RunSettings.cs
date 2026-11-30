@@ -14,6 +14,12 @@ internal sealed record RunSettings(LimitSizes Sizes, TimeSpan GracePeriod, TimeP
     /// </summary>
     public TimeSpan ReporterWait { get; init; }
 
+    /// <summary>The name of the user the run runs as, which the run-started entry records; empty unless set.</summary>
+    public string User { get; init; } = "";
+
+    /// <summary>The name of the machine the run runs on, which the run-started entry records; empty unless set.</summary>
+    public string Machine { get; init; } = "";
+
     /// <summary>
     /// Checks the options of a run of <paramref name="graph"/> and reads its settings from them. This is the one place
     /// the options are checked: every problem found is gathered into one exception.

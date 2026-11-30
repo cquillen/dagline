@@ -5,6 +5,7 @@ namespace Dagline.Tests;
 public class JournalDurabilityTests
 {
     [Test]
+    [NotInParallel(DiskHeavy.Key)]
     public async Task By_default_a_journal_is_flushed_to_the_disk_and_handed_to_the_operating_system_it_is_never_flushed()
     {
         using var flushed = new TemporaryDirectory();
@@ -38,11 +39,11 @@ public class JournalDurabilityTests
         var export = builder.Task("export", async context =>
         {
             await context.SaveCheckpointAsync("job-17");
-            afterSave = JournalEntries.Read(JournalFileIn(temporary.Path));
+            afterSave = JournalEntries.Read(temporary.TheJournal);
         });
         builder.Task("summary", _ =>
         {
-            whenSummaryStarted = JournalEntries.Read(JournalFileIn(temporary.Path));
+            whenSummaryStarted = JournalEntries.Read(temporary.TheJournal);
             return Task.CompletedTask;
         }).Requires(export);
 
@@ -50,11 +51,12 @@ public class JournalDurabilityTests
 
         afterSave.ShouldBe(["header", "run started", "started export", "checkpoint saved export"]);
         whenSummaryStarted.ShouldBe(["header", "run started", "started export", "checkpoint saved export", "settled export", "started summary"]);
-        JournalEntries.Read(JournalFileIn(temporary.Path)).ShouldBe(
+        JournalEntries.Read(temporary.TheJournal).ShouldBe(
             ["header", "run started", "started export", "checkpoint saved export", "settled export", "started summary", "settled summary", "run ended"]);
     }
 
     [Test]
+    [NotInParallel(DiskHeavy.Key)]
     public async Task A_run_that_continues_a_journal_chooses_its_durability_afresh()
     {
         using var temporary = new TemporaryDirectory();
@@ -106,6 +108,4 @@ public class JournalDurabilityTests
         firstRun = false;
         return await Runner.RunAsync(graph, new RunOptions { Journal = continuing(first.Snapshot.Journal!.Id), MaxRunningTasks = 1 });
     }
-
-    private static string JournalFileIn(string directory) => Directory.GetFiles(directory, "*.journal").Single();
 }

@@ -14,6 +14,7 @@ public class CheckpointSaveTests
     private static readonly TimeSpan _gracePeriod = TimeSpan.FromSeconds(30);
 
     [Test]
+    [NotInParallel(DiskHeavy.Key)]
     public async Task A_save_completes_only_once_the_loop_has_written_its_entry_flushed_to_the_disk_and_then_reads_back()
     {
         using var temporary = new TemporaryDirectory();
@@ -91,7 +92,7 @@ public class CheckpointSaveTests
         using var temporary = new TemporaryDirectory();
         var clock = new FakeTimeProvider(_runStart);
         var export = new PausedBody();
-        var run = ScriptedRun.Start(OneTask(export), StoppingOptions(Journal.New(temporary.Path), clock));
+        var run = ScriptedRun.Start(OneTask(export), StoppingOptions(QuickJournal.New(temporary.Path), clock));
         run.Pump();
         var context = await export.Started;
         run.Run.Stop();
@@ -114,7 +115,7 @@ public class CheckpointSaveTests
         using var temporary = new TemporaryDirectory();
         var clock = new FakeTimeProvider(_runStart);
         var export = new PausedBody();
-        var run = ScriptedRun.Start(OneTask(export), StoppingOptions(Journal.New(temporary.Path), clock));
+        var run = ScriptedRun.Start(OneTask(export), StoppingOptions(QuickJournal.New(temporary.Path), clock));
         run.Pump();
         var context = await export.Started;
         run.Run.Stop();
@@ -137,22 +138,25 @@ public class CheckpointSaveTests
         using var temporary = new TemporaryDirectory();
         var clock = new FakeTimeProvider(_runStart);
         var export = new PausedBody();
-        var run = ScriptedRun.Start(OneTask(export), StoppingOptions(Journal.New(temporary.Path), clock));
+        var run = ScriptedRun.Start(OneTask(export), StoppingOptions(QuickJournal.New(temporary.Path), clock));
         run.Pump();
         var context = await export.Started;
+        var earlier = context.SaveCheckpointAsync("job-17", CancellationToken.None);
+        run.Pump();
+        await earlier;
         run.Run.Stop();
         run.Pump();
 
         clock.Advance(_gracePeriod);
-        var save = context.SaveCheckpointAsync("job-17", CancellationToken.None);
+        var save = context.SaveCheckpointAsync("job-18", CancellationToken.None);
         var clearing = context.ClearCheckpointAsync(CancellationToken.None);
         var first = run.Finish(TimeSpan.Zero);
 
         await Should.ThrowAsync<InvalidOperationException>(save);
         await Should.ThrowAsync<InvalidOperationException>(clearing);
-        context.Checkpoint.ShouldBe("");
+        context.Checkpoint.ShouldBe("job-17");
         first.Snapshot[NodePath.Parse("export")].Status.ShouldBe(NodeStatus.Cancelled);
-        HandedBack(temporary, first).ShouldBe("");
+        HandedBack(temporary, first).ShouldBe("job-17");
     }
 
     [Test]
@@ -196,7 +200,7 @@ public class CheckpointSaveTests
     [Test]
     public async Task A_fault_in_the_loop_answers_the_save_it_has_taken_with_the_fault_and_refuses_the_saves_still_queued()
     {
-        var clock = new BreakingClock { FailAtRead = 2 };
+        var clock = new BreakingClock();
         var export = new PausedBody();
         var run = ScriptedRun.Start(OneTask(export), new RunOptions { Journal = Journal.None, TimeProvider = clock });
         run.Pump();
@@ -204,7 +208,8 @@ public class CheckpointSaveTests
 
         var taken = context.SaveCheckpointAsync("job-17");
         var queued = context.SaveCheckpointAsync("job-18");
-        run.Pump();
+        clock.Broken = true;
+        run.PumpLoop();
 
         (await Should.ThrowAsync<InvalidOperationException>(run.Run.Result)).Message.ShouldBe(BreakingClock.Failure);
         (await Should.ThrowAsync<InvalidOperationException>(taken)).Message.ShouldBe(BreakingClock.Failure);
@@ -233,7 +238,7 @@ public class CheckpointSaveTests
         });
         var next = ScriptedRun.Start(
             builder.Build(),
-            new RunOptions { Journal = Journal.Continue(temporary.Path, first.Snapshot.Journal!.Id) }).Finish(TimeSpan.Zero);
+            new RunOptions { Journal = QuickJournal.Continue(temporary.Path, first.Snapshot.Journal!.Id) }).Finish(TimeSpan.Zero);
         next.Outcome.ShouldBe(RunOutcome.Complete);
         return handedBack;
     }
@@ -265,16 +270,13 @@ public class CheckpointSaveTests
         public string? ReadBack { get; private set; }
     }
 
-    /// <summary>A clock whose read at <see cref="FailAtRead"/> throws, as a fault in Dagline itself would.</summary>
+    /// <summary>A clock whose reads throw once the test sets it <see cref="Broken"/>, as a fault in Dagline itself would.</summary>
     private sealed class BreakingClock : TimeProvider
     {
         public const string Failure = "The clock broke.";
 
-        private int _reads;
+        public bool Broken { get; set; }
 
-        public int? FailAtRead { get; init; }
-
-        public override DateTimeOffset GetUtcNow()
-            => ++_reads == FailAtRead ? throw new InvalidOperationException(Failure) : _runStart.AddSeconds(_reads);
+        public override DateTimeOffset GetUtcNow() => Broken ? throw new InvalidOperationException(Failure) : _runStart;
     }
 }
