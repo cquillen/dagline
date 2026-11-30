@@ -69,8 +69,8 @@ public class StopBannerTests
         display.Finish();
 
         before.ShouldNotContain(line => line.Contains("DRAINING", StringComparison.Ordinal));
-        draining[3].ShouldBe(" DRAINING  letting 2 running tasks finish · Ctrl+C again to stop");
-        oneLeft[3].ShouldBe(" DRAINING  letting 1 running task finish · Ctrl+C again to stop");
+        draining[3].ShouldBe(" DRAINING  letting 2 running tasks finish · Ctrl+C to stop");
+        oneLeft[3].ShouldBe(" DRAINING  letting 1 running task finish · Ctrl+C to stop");
         stopping[3].ShouldStartWith(" STOPPING  waiting for 1 running task to end · ");
         stopping.ShouldNotContain(line => line.Contains("DRAINING", StringComparison.Ordinal));
     }
@@ -99,21 +99,36 @@ public class StopBannerTests
     [Test]
     public async Task On_a_narrow_terminal_the_drain_banner_cuts_what_the_run_is_waiting_for_and_keeps_what_Ctrl_C_does()
     {
-        var a = new PausedBody();
+        // At the least width the frame draws, the banner is cut only once the count of running tasks has four digits.
+        const int tasks = 1_000;
+        var started = 0;
+        var allStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var builder = new GraphBuilder();
-        builder.Task("a", a.Body);
+        for (var i = 0; i < tasks; i++)
+        {
+            builder.Task($"t{i}", async _ =>
+            {
+                if (Interlocked.Increment(ref started) == tasks)
+                {
+                    allStarted.TrySetResult();
+                }
 
-        await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 15);
-        await a.Started;
+                await release.Task;
+            });
+        }
+
+        await using var display = await DisplayRun.StartAsync(builder.Build(), 60, 15, new RunOptions { Journal = Journal.None, MaxRunningTasks = tasks });
+        await allStarted.Task;
         display.Drain();
         display.Handled("drain requested");
         var frame = display.NextFrame();
         var overflowed = display.Screen.Overflowed;
-        a.Release();
+        release.TrySetResult();
         display.Finish();
 
         overflowed.ShouldBeFalse();
-        frame[3].ShouldBe(" DRAINING  letting 1 running task fi… · Ctrl+C again to stop");
+        frame[3].ShouldBe(" DRAINING  letting 1,000 running tasks fin… · Ctrl+C to stop");
     }
 
     [Test]

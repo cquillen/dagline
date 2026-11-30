@@ -6,7 +6,10 @@ namespace Dagline;
 /// </summary>
 public enum StopRequester
 {
-    /// <summary>The app, by cancelling the <see cref="CancellationToken"/> it passed to <see cref="Runner.RunAsync"/>.</summary>
+    /// <summary>
+    /// The app: it called <see cref="Run.Stop"/> or cancelled the <see cref="CancellationToken"/> it passed to
+    /// <see cref="Runner.Start"/> or <see cref="Runner.RunAsync"/>.
+    /// </summary>
     App,
 
     /// <summary>Dagline itself. Why it stopped the run is <see cref="StopState.Reason"/>.</summary>

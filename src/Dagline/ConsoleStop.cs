@@ -31,8 +31,9 @@ namespace Dagline;
 /// </para>
 /// <para>
 /// Once a stop is applied, whoever asked for it, the hook, the app through <see cref="Run.Stop"/> or the cancellation of the
-/// run's token, a further Ctrl+C or SIGTERM asks nothing more and is not swallowed, so the operating system ends the process as
-/// it would with no hook at all. This holds for a stop the app made itself too: a press on a run the app stopped goes to the
+/// run's token, or Dagline itself after a journal write failed (<see cref="StopReason.JournalWriteFailed"/>), a further Ctrl+C or
+/// SIGTERM asks nothing more and is not swallowed, so the operating system ends the process as it would with no hook at all. This
+/// holds for a stop the hook did not ask for too: a press on a run the app stopped, or that Dagline stopped, goes to the
 /// operating system. This is the way out of an app that hangs, even after a stop. A process ended this way leaves its journal as
 /// a killed process does, and a display gets no chance to restore the terminal.
 /// </para>

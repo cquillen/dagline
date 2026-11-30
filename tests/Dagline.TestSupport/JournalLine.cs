@@ -63,6 +63,22 @@ internal readonly record struct JournalLine(string Kind, string? Path)
     }
 
     /// <summary>
+    /// The line <paramref name="line"/> with each member of <paramref name="members"/> set to its text value, added when the line
+    /// does not hold it.
+    /// </summary>
+    /// <exception cref="JsonException">The line is not a JSON object.</exception>
+    public static string WithMembers(string line, IReadOnlyDictionary<string, string> members)
+    {
+        var entry = JsonNode.Parse(line)!.AsObject();
+        foreach (var (name, value) in members)
+        {
+            entry[name] = value;
+        }
+
+        return entry.ToJsonString();
+    }
+
+    /// <summary>
     /// The entry in words, free of the line format: <c>header</c>, <c>run started</c>, <c>started load</c>, <c>settled load</c>,
     /// <c>set aside load</c>, <c>checkpoint saved load</c>, <c>checkpoint cleared load</c> or <c>run ended</c>. A kind this does
     /// not know is written as the line names it, then the path if there is one.

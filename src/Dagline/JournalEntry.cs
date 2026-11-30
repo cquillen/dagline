@@ -126,16 +126,12 @@ internal sealed record TaskSettledEntry(
     }
 
     /// <summary>
-    /// The outcome this entry recorded, apart from its status, as a task instance holds it. A method and not a property, so that the
-    /// journal never writes it as a field of the entry. A blocked-by path that is not a valid path, which Dagline never writes, is read
-    /// as none.
+    /// The outcome an earlier success takes from this entry, as a task instance holds it: its message, detail lines and warnings
+    /// only. A succeeded task has no failure and no blocked-by, so any that a hand-edited line gives it are not taken. A method and
+    /// not a property, so that the journal never writes it as a field of the entry.
     /// </summary>
-    public Outcome ToOutcome() => new(
-        Message,
-        new KeptLines(Detail, DetailOmitted),
-        new KeptLines(Warnings, WarningsOmitted),
-        Failure,
-        NodePath.TryParse(BlockedBy, out var cause) ? cause : null);
+    public Outcome ToEarlierSuccessOutcome()
+        => new(Message, new KeptLines(Detail, DetailOmitted), new KeptLines(Warnings, WarningsOmitted));
 }
 
 /// <summary>A run of the journal ended with a run outcome.</summary>

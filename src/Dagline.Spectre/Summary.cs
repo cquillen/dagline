@@ -91,7 +91,7 @@ internal static class Summary
     {
         string[] facts =
         [
-            .. Progress(task, glyphs) is { } progress ? [$"got to {progress}"] : Array.Empty<string>(),
+            .. GotTo(task, glyphs),
             .. task.Message is { } message ? [message] : Array.Empty<string>(),
         ];
         return facts.Length == 0 ? null : string.Join($" {glyphs.Separator} ", facts);
@@ -194,7 +194,7 @@ internal static class Summary
             task.Failure is FailureKind.Unexpected ? "unexpected failure" : "reported failure",
             .. task.Settled is { } at ? [DisplayText.Time(at)] : Array.Empty<string>(),
             $"ran {DisplayText.Duration(task.Ran ?? TimeSpan.Zero)}",
-            .. Progress(task, glyphs) is { } progress ? [$"got to {progress}"] : Array.Empty<string>(),
+            .. GotTo(task, glyphs),
         ];
 
         yield return StatusMark.For(NodeStatus.Failed, glyphs).Before(task.Path)
@@ -222,6 +222,10 @@ internal static class Summary
     /// <summary>A root of what a failure blocked: its path, and for a group the number of tasks beneath it.</summary>
     private static string Root(NodeSnapshot root)
         => root.IsGroup ? $"{root.Path} ({DisplayText.Number(root.Counts.Total)})" : root.Path.ToString();
+
+    /// <summary>How far a task got, as one fact for its line, or no fact when it reported neither status text nor a count.</summary>
+    private static string[] GotTo(NodeSnapshot task, Glyphs glyphs)
+        => Progress(task, glyphs) is { } progress ? [$"got to {progress}"] : [];
 
     /// <summary>How far a task got: its status text, its count, or both. <see langword="null"/> when it reported neither.</summary>
     private static string? Progress(NodeSnapshot task, Glyphs glyphs)
