@@ -221,7 +221,7 @@ Each Ctrl+C takes the run one step on from where it is:
 
 - **A Ctrl+C on a run with no drain applied** drains it.
 - **A Ctrl+C on a run with a drain applied**, or **a SIGTERM** at any time, stops it. SIGTERM skips the drain because a process manager kills the process soon after sending it.
-- **Once a stop is applied** nothing more is asked and nothing is swallowed, so the operating system ends the process. That is the way out of an app that hangs, even after a stop.
+- **Once a stop is applied**, whoever asked for it: the hook, your app, or Dagline itself after a journal write failed, nothing more is asked and nothing is swallowed, so the operating system ends the process. That is the way out of an app that hangs, even after a stop.
 
 So two presses on a run nobody has drained drain it and then stop it. The hook reads where the run is from its snapshot, so it does not matter who asked for the drain or the stop: one press on a run your app drained with `Drain` stops it, and a press on a run your app stopped, with `Stop` or its token, goes to the operating system and ends the process.
 

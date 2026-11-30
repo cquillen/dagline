@@ -138,7 +138,7 @@ Below 60 columns or 15 rows, the frame is the header alone, cut to fit, so a nar
 - **A Ctrl+C on a run with no drain applied** drains it: it starts nothing more and lets its running tasks finish, however long they take.
 - **A Ctrl+C on a run with a drain applied**, whoever asked for the drain, or **a SIGTERM** at any time, stops the run: its running tasks are told to end, and it waits for them for at most its [grace period](running-and-stopping.md#the-grace-period).
 - Both are swallowed, so your process lives on and the run returns its result.
-- **Once a stop is applied**, whoever asked for it, nothing more is asked and nothing is swallowed, so the operating system ends the process. That is the way out of an app that hangs, even after a stop.
+- **Once a stop is applied**, whoever asked for it: the hook, your app, or Dagline itself after a journal write failed, nothing more is asked and nothing is swallowed, so the operating system ends the process. That is the way out of an app that hangs, even after a stop.
 
 Disposing unhooks both, and a Ctrl+C or SIGTERM after that is your app's own business again. The hook listens to nothing but the console's cancel key event and SIGTERM, and Dagline hooks nothing at all unless your app calls `Hook`. Of the cancel key event it handles Ctrl+C alone: Ctrl+Break is not swallowed, so it ends the process as it would with no hook. The hook reads where the run is from its snapshot, so after a `Drain` your app asks of the run, the next Ctrl+C stops it, and after a `Stop`, the next Ctrl+C ends the process. The display does not depend on the hook: any drain or stop of the run shows the banner.
 
@@ -147,7 +147,7 @@ Disposing unhooks both, and a Ctrl+C or SIGTERM after that is your app's own bus
 Once a drain has been applied, one line appears under the header:
 
 ```text
- DRAINING  letting 11 running tasks finish · Ctrl+C again to stop
+ DRAINING  letting 11 running tasks finish · Ctrl+C to stop
 ```
 
 It says how many running tasks the run is letting finish. There is no time left to show, since a drain waits for as long as the tasks take, and the banner says what a Ctrl+C now does with `ConsoleStop`: it stops the run, whoever asked for the drain.
