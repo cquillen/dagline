@@ -227,7 +227,7 @@ internal sealed class TaskInstance(BuiltTask task)
         }
 
         var kept = LineBreaks.OneLine(warning);
-        _warnings = _warnings.With([kept]);
+        _warnings = _warnings.With(kept);
 
         return new TaskChange(Task: null, new WarningAdded(now, task.Path, kept));
     }

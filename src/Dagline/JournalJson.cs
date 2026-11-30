@@ -41,30 +41,44 @@ internal sealed partial class JournalJson : JsonSerializerContext;
 internal abstract class JournalEnumConverter<TEnum>(IReadOnlyDictionary<TEnum, string> names) : JsonConverter<TEnum>
     where TEnum : struct, Enum
 {
+    private readonly (TEnum Value, JsonEncodedText Name)[] _names =
+        [.. names.Select(pinned => (pinned.Key, JsonEncodedText.Encode(pinned.Value)))];
+
+    private JsonConverter<TEnum>? _asItAlwaysRead;
+
     /// <inheritdoc/>
     public override TEnum Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         if (reader.TokenType is JsonTokenType.String)
         {
-            foreach (var (value, name) in names)
+            // Matching the encoded bytes holds because no pinned name has a character JSON escapes.
+            foreach (var (value, name) in _names)
             {
-                if (reader.ValueTextEquals(name))
+                if (reader.ValueTextEquals(name.EncodedUtf8Bytes))
                 {
                     return value;
                 }
             }
         }
 
-        var asItAlwaysRead = (JsonConverter<TEnum>)new JsonStringEnumConverter<TEnum>().CreateConverter(typeToConvert, options);
-        return asItAlwaysRead.Read(ref reader, typeToConvert, options);
+        _asItAlwaysRead ??= (JsonConverter<TEnum>)new JsonStringEnumConverter<TEnum>().CreateConverter(typeToConvert, options);
+        return _asItAlwaysRead.Read(ref reader, typeToConvert, options);
     }
 
     /// <inheritdoc/>
     public override void Write(Utf8JsonWriter writer, TEnum value, JsonSerializerOptions options)
-        => writer.WriteStringValue(
-            names.TryGetValue(value, out var name)
-                ? name
-                : throw new InvalidOperationException($"The {typeof(TEnum).Name} value {value} has no name pinned in the journal format."));
+    {
+        foreach (var (pinned, name) in _names)
+        {
+            if (EqualityComparer<TEnum>.Default.Equals(pinned, value))
+            {
+                writer.WriteStringValue(name);
+                return;
+            }
+        }
+
+        throw new InvalidOperationException($"The {typeof(TEnum).Name} value {value} has no name pinned in the journal format.");
+    }
 }
 
 /// <summary>The stored name of each <see cref="NodeStatus"/>.</summary>
