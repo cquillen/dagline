@@ -7,7 +7,7 @@ namespace Dagline;
 /// </summary>
 /// <remarks>
 /// <para>
-/// It also decides, on the task's side, which warnings and detail lines are kept: the first <see cref="Kept"/> of each are posted
+/// It also decides, on the task's side, which warnings and detail lines are kept: the first <see cref="KeptLines.Kept"/> of each are posted
 /// to the run as inputs, and the rest are only counted here, so a task that finds three thousand problems never floods the inbox.
 /// The first count beyond the kept since the loop last took the counts asks for one input more, which tells the run only that the
 /// counts changed, so that the current snapshot shows them without waiting for another report: one for each take, however many
@@ -21,9 +21,6 @@ namespace Dagline;
 /// </remarks>
 internal sealed class TaskSample
 {
-    /// <summary>How many warnings, and separately how many detail lines, are kept for one task: <see cref="KeptLines.Kept"/>.</summary>
-    public const int Kept = KeptLines.Kept;
-
     private readonly Lock _gate = new();
     private string? _statusText;
     private long? _count;

@@ -9,7 +9,7 @@ internal enum InputKind
     /// <summary>A task's body has ended, with the outcome its end gives.</summary>
     BodyEnded,
 
-    /// <summary>A task added a warning that is kept: one of its first <see cref="TaskSample.Kept"/>, which its sample counts.</summary>
+    /// <summary>A task added a warning that is kept: one of its first <see cref="KeptLines.Kept"/>, which its sample counts.</summary>
     WarningKept,
 
     /// <summary>A task opened a waiting scope, with its text. Always posted: the core ignores it for a task that is not running.</summary>

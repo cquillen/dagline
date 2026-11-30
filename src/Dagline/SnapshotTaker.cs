@@ -28,7 +28,7 @@ namespace Dagline;
 /// <param name="limitUses">Reads each change's tally of the slots in use as the max running tasks and each limit, with their sizes.</param>
 /// <param name="journal">What every snapshot of the run says about its journal, which is fixed for the run.</param>
 /// <param name="nodeAt">
-/// The node of the task at a position as it is now, which a change closed after <see cref="Record(int)"/> takes for that task.
+/// The node of the task at a position as it is now, which a change closed after a <see cref="Record"/> of no node takes for that task.
 /// </param>
 /// <param name="sampleVersionAt">
 /// The version of the sample of the task at a position (ADR 0015), which changes each time its progress does, so that a sample
@@ -71,16 +71,11 @@ internal sealed class SnapshotTaker(
     private (int[] Tally, LimitUse RunningTasks, IReadOnlyDictionary<string, LimitUse> Limits)? _slotsTaken;
 
     /// <summary>
-    /// Records a node as it is after a change, for the next change to close. A later record at the same position before
-    /// that close replaces this one.
+    /// Records a node as it is after a change, for the next change to close, or, when <paramref name="node"/> is
+    /// <see langword="null"/>, that a task has changed, so that the close takes the task's node as it is then. A later record at
+    /// the same position before that close replaces this one.
     /// </summary>
-    public void Record(int position, NodeSnapshot node) => _sinceLastChange[position] = node;
-
-    /// <summary>
-    /// Records that a task has changed, for the next change to close, which takes the task's node as it is then. A later record
-    /// at the same position before that close replaces this one.
-    /// </summary>
-    public void Record(int position) => _sinceLastChange[position] = null;
+    public void Record(int position, NodeSnapshot? node) => _sinceLastChange[position] = node;
 
     /// <summary>
     /// Closes the node changes recorded since the last change into a new one, with everything else the snapshot holds.
